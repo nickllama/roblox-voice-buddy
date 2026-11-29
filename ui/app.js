@@ -36,6 +36,7 @@ const ws = connect(onEvent, (reconnected) => { if (reconnected) location.reload(
 // Streaming TTS: the server sends MP3 chunks while Claude is still talking.
 const stream = createStreamPlayer({
   audioEl: streamEl,
+  mayStart: () => !tts?.busy,
   onEnd: () => { if (state === "speak" && !tts?.busy) setState(afterSpeech()); markTalkEnd(); syncEar(); },
 });
 
@@ -129,7 +130,7 @@ function buildSpeech() {
   tts = createTts({
     provider: cfg.tts, voiceMatch: cfg.ttsVoiceMatch, lang: cfg.language, audioEl: player,
     onStart: (item) => { caption.textContent = item.text; syncEar(); },
-    onEnd: () => { if (state === "speak" && !stream.busy) setState(afterSpeech()); markTalkEnd(); syncEar(); },
+    onEnd: () => { stream.resume(); if (state === "speak" && !stream.busy) setState(afterSpeech()); markTalkEnd(); syncEar(); },
     // Every failure goes to the server log; the result of a "Test voice" goes to the parent panel.
     onResult: (r, item) => {
       if (!r.ok) ws.send({ type: "tts.error", code: String(r.error), voice: r.voice });

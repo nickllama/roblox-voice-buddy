@@ -30,7 +30,7 @@ test("math: tables from the panel", () => {
 });
 
 test("math: teach after one command, ask after the next, a right answer earns a star and teaches the next fact", () => {
-  const m = new MathTrainer(file());
+  const m = new MathTrainer(file(), 5, () => 0);
   assert.deepEqual(m.afterCommand([2]), { kind: "line", line: "teach", fact: { a: 2, b: 2 } });
   assert.equal(m.expectsAnswer, false);
   assert.equal(m.answer("4", [2]), null); // nothing was asked yet
@@ -46,7 +46,7 @@ test("math: teach after one command, ask after the next, a right answer earns a 
 });
 
 test("math: a wrong answer gets no star and the same fact is asked again after the next command", () => {
-  const m = new MathTrainer(file());
+  const m = new MathTrainer(file(), 5, () => 0);
   m.afterCommand([3]); m.afterCommand([3]);
   const a = m.answer("пять", [3]);
   assert.equal(a.right, false);
@@ -56,7 +56,7 @@ test("math: a wrong answer gets no star and the same fact is asked again after t
 });
 
 test("math: a question the child ignores is asked twice more, then dropped", () => {
-  const m = new MathTrainer(file());
+  const m = new MathTrainer(file(), 5, () => 0);
   m.afterCommand([2]); m.afterCommand([2]); // taught, asked
   assert.equal(m.afterCommand([2]).line, "ask");
   assert.equal(m.afterCommand([2]).line, "ask");
@@ -66,12 +66,12 @@ test("math: a question the child ignores is asked twice more, then dropped", () 
 
 test("math: a fact answered wrong comes back before new ones, and progress survives a restart", () => {
   const f = file();
-  const m = new MathTrainer(f);
+  const m = new MathTrainer(f, 5, () => 0);
   m.afterCommand([2]); m.afterCommand([2]);
   m.answer("5", [2]); // 2x2 wrong
   m.afterCommand([2]);
   m.answer("4", [2]); // 2x2 right now, box 1, due after 3 questions
-  const again = new MathTrainer(f);
+  const again = new MathTrainer(f, 5, () => 0);
   assert.equal(again.stars, 1);
   const p = again.progress([2]);
   assert.equal(p.tables[0].total, 8);
@@ -96,4 +96,28 @@ test("math: the bonus comes every N stars", () => {
     got.push(m2.answer(String(asked.fact.a * asked.fact.b), [5]).bonus);
   }
   assert.deepEqual(got, [false, true, false, true]);
+});
+
+test("math: new facts are mixed across the tables, never the same fact twice in a row", () => {
+  let seed = 7;
+  const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const m = new MathTrainer(file(), 5, rng);
+  const tables = [2, 3, 4, 5];
+  const taught = [];
+  let prev = "";
+  for (let i = 0; i < 12; i++) {
+    const t = m.afterCommand(tables); // teach
+    const q = m.afterCommand(tables); // ask
+    assert.equal(q.line, "ask");
+    const f = q.fact;
+    const k = `${f.a}x${f.b}`;
+    assert.notEqual(k, prev);
+    prev = k;
+    taught.push(f.a);
+    const a = m.answer(String(f.a * f.b), tables);
+    assert.equal(a.right, true);
+    if (a.next) { assert.notEqual(`${a.next.a}x${a.next.b}`, k); m.afterCommand(tables); m.answer(String(a.next.a * a.next.b), tables); }
+    void t;
+  }
+  assert.ok(new Set(taught).size >= 3, `tables seen: ${[...new Set(taught)]}`);
 });

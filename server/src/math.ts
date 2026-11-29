@@ -14,7 +14,10 @@ import fs from "node:fs";
  *
  * Which fact comes next: a simple Leitner scheme. Every fact has a box 0..4; a right answer moves it
  * up, a wrong one back to 0. A fact in box n is asked again after INTERVALS[n] other questions.
- * Facts that are due come first, then new facts in table order, then the least known ones.
+ * Facts that are due come first, then new facts, then the least known ones. New facts are picked at
+ * random across all the chosen tables, preferring another table than the last fact: in table order the
+ * child heard only 2x2, 2x3, 2x4 for days. The fact just practised is never picked twice in a row
+ * when there is anything else.
  */
 
 export interface Fact { a: number; b: number }
@@ -26,6 +29,8 @@ interface MathFile {
   stars: number;
   /** taught: the fact was said, it will be asked after the next command. asked: Robo asked, the next phrase is the answer. */
   pending: { a: number; b: number; phase: "taught" | "asked"; skipped: number } | null;
+  /** The fact taught last, so the next one is a different one. */
+  last?: string;
 }
 
 /** Questions to wait before asking a fact again, by its box. Box 4 means learned. */
@@ -57,10 +62,10 @@ export interface Answer {
 export class MathTrainer {
   private s: MathFile = { facts: {}, asked: 0, stars: 0, pending: null };
 
-  constructor(private readonly file: string, public bonusEvery = 5) {
+  constructor(private readonly file: string, public bonusEvery = 5, private readonly rng: () => number = Math.random) {
     try {
       const raw = JSON.parse(fs.readFileSync(file, "utf8")) as MathFile;
-      if (raw && typeof raw.facts === "object") this.s = { facts: raw.facts, asked: raw.asked | 0, stars: raw.stars | 0, pending: raw.pending ?? null };
+      if (raw && typeof raw.facts === "object") this.s = { facts: raw.facts, asked: raw.asked | 0, stars: raw.stars | 0, pending: raw.pending ?? null, last: raw.last };
     } catch {}
   }
 
@@ -74,15 +79,27 @@ export class MathTrainer {
 
   /** The next fact to teach from the given tables. */
   pick(tables: number[]): Fact | null {
-    const all = tables.flatMap((a) => SECOND.map((b) => ({ a, b })));
-    if (!all.length) return null;
+    const every = tables.flatMap((a) => SECOND.map((b) => ({ a, b })));
+    if (!every.length) return null;
+    const lastKey = this.s.last ?? (this.s.pending ? key(this.s.pending) : "");
+    const others = every.filter((f) => key(f) !== lastKey);
+    const all = others.length ? others : every;
     const st = (f: Fact) => this.s.facts[key(f)];
     const due = all.filter((f) => st(f) && st(f).box < 4 && st(f).due <= this.s.asked).sort((x, y) => st(x).box - st(y).box || st(x).due - st(y).due);
     if (due.length) return due[0];
-    const fresh = all.find((f) => !st(f));
-    if (fresh) return fresh;
-    // Everything seen and nothing due: the least known one.
-    return [...all].sort((x, y) => st(x).box - st(y).box || st(x).due - st(y).due)[0];
+    const lastTable = Number(lastKey.split("x")[0]);
+    const fresh = all.filter((f) => !st(f));
+    if (fresh.length) {
+      const otherTable = fresh.filter((f) => f.a !== lastTable);
+      return this.any(otherTable.length ? otherTable : fresh);
+    }
+    // Everything seen and nothing due: one of the least known.
+    const low = Math.min(...all.map((f) => st(f).box));
+    return this.any(all.filter((f) => st(f).box === low));
+  }
+
+  private any<T>(list: T[]): T {
+    return list[Math.min(list.length - 1, Math.floor(this.rng() * list.length))];
   }
 
   /**
@@ -105,6 +122,7 @@ export class MathTrainer {
     const f = this.pick(tables);
     if (!f) { this.save(); return { kind: "none" }; }
     this.s.pending = { ...f, phase: "taught", skipped: 0 };
+    this.s.last = key(f);
     this.save();
     return { kind: "line", line: "teach", fact: f };
   }
@@ -127,6 +145,7 @@ export class MathTrainer {
     if (right) {
       next = this.pick(tables);
       this.s.pending = next ? { ...next, phase: "taught", skipped: 0 } : null;
+      if (next) this.s.last = key(next);
     } else {
       this.s.pending = { ...fact, phase: "taught", skipped: 0 }; // the right answer was just said: ask it after the next command
     }
