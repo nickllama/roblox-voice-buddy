@@ -891,7 +891,7 @@ server.listen(cfg.port, cfg.bindHost, async () => {
   scheduleUpdateChecks();
   void syncClock();
   setInterval(() => void syncClock(), 30 * 60_000);
-  void checkClaudeAuth().then(() => { if (health.claude && !health.claude.loggedIn) log("error", `Claude is not signed in (${health.claude.method}). On this PC run: claude auth login`); });
+  void checkClaudeAuth().then(() => { if (health.claude && !health.claude.loggedIn) log("error", `Claude is not signed in (${health.claude.method}). On this PC, in PowerShell: & "$env:USERPROFILE\\.local\\bin\\claude.exe" auth login`); });
   void refreshStudio();
   scheduleStudioProbe();
   await startHotkey(cfg.hotkey, (down) => {

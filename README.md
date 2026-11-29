@@ -40,11 +40,19 @@ provider cannot work.
 git clone https://github.com/nickllama/roblox-voice-buddy C:\Robo
 cd C:\Robo
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
-claude auth login        # open the link on your own PC, paste the code here
+& "$env:USERPROFILE\.local\bin\claude.exe" auth login   # open the link on your own PC, paste the code here
 ```
 
 Then set `language` and `parentPin` in `config\config.json` and run `scripts\launch.ps1`.
 </details>
+
+### Staying signed in to Claude
+
+The installer puts Claude Code at `%USERPROFILE%\.local\bin\claude.exe`, which is usually not on
+PATH, so call it by that path. A normal sign-in ends after a while ("Not logged in" in Health). For a
+one-year sign-in, run `& "$env:USERPROFILE\.local\bin\claude.exe" setup-token`, then
+`setx CLAUDE_CODE_OAUTH_TOKEN "<the token>"` and start Robo again from the shortcut. The token gives
+access to your Claude subscription: keep it on that PC only.
 
 ### Updates
 
