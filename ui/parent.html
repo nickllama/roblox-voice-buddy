@@ -31,6 +31,16 @@
     <section>
       <h2 style="font-size:16px;margin:0 0 8px">Health</h2>
       <div id="health" class="health"></div>
+      <div class="row" id="claudeLoginBox">
+        <button id="claudeLoginBtn">Sign in to Claude</button>
+        <small id="claudeLoginMsg">Use this when Health says Claude is not signed in. Works from your phone too.</small>
+      </div>
+      <div class="row" id="claudeLoginSteps" hidden>
+        <span>1. <a id="claudeLoginLink" href="#" target="_blank" rel="noopener noreferrer">Open the Claude sign-in page</a>, sign in with your Claude account.</span>
+        <label class="wide">2. Paste the code the page shows <input id="claudeLoginCode" type="text" autocomplete="off" spellcheck="false"></label>
+        <button id="claudeLoginSend" class="primary">Send code</button>
+        <button id="claudeLoginCancel">Cancel</button>
+      </div>
       <div class="row">
         <button id="healthRefresh">Refresh</button>
         <button id="testTts">Test voice</button>
@@ -194,6 +204,9 @@
     $("#savePrompt").onclick = () => ws.send({ type: "parent.prompt.set", text: $("#prompt").value });
     $("#upCheck").onclick = () => { $("#upState").textContent = "checking…"; ws.send({ type: "parent.update.check" }); };
     $("#upApply").onclick = () => { if (confirm("Update and restart Robo? The conversation continues after the restart.")) ws.send({ type: "parent.update.apply" }); };
+    $("#claudeLoginBtn").onclick = () => ws.send({ type: "parent.claude.login.start" });
+    $("#claudeLoginSend").onclick = () => { const code = $("#claudeLoginCode").value.trim(); if (code) ws.send({ type: "parent.claude.login.code", code }); };
+    $("#claudeLoginCancel").onclick = () => ws.send({ type: "parent.claude.login.cancel" });
     $("#healthRefresh").onclick = () => { $("#health").textContent = "checking…"; ws.send({ type: "parent.health.get" }); };
     $("#testTts").onclick = () => ws.send({ type: "parent.test.tts" });
     $("#testStt").onclick = () => ws.send({ type: "parent.test.stt" });
@@ -233,6 +246,7 @@
           if (e.ok) { ws.send({ type: "parent.prompt.get" }); ws.send({ type: "parent.config.get" }); }
           break;
         case "parent.log": renderLog(e.entries); break;
+        case "parent.claude.login": renderClaudeLogin(e); break;
         case "parent.fish.result":
           $("#fishMsg").textContent = (e.added.length ? `Added: ${e.added.join(", ")}.` : "Nothing new was added.") + (e.failed.length ? ` Not found at fish.audio: ${e.failed.join(", ")}.` : "");
           if (!e.failed.length) $("#fishAdd").value = "";
@@ -285,16 +299,36 @@
       }
     }
 
+    /** Claude sign-in from the panel: the server runs "claude auth login" and types in the code pasted here. */
+    function renderClaudeLogin(e) {
+      const steps = $("#claudeLoginSteps"), msg = $("#claudeLoginMsg"), btn = $("#claudeLoginBtn");
+      const text = {
+        starting: "Starting the sign-in on Robo's PC…",
+        link: e.message ? `Claude says: ${e.message} Paste the code again.` : "Open the link, sign in, then paste the code here.",
+        checking: "Checking the code…",
+        done: "Signed in. Robo restarts its conversation and can work again.",
+        failed: "Sign-in failed: " + (e.message || "unknown error") + ". Press the button to try again.",
+        cancelled: "Sign-in cancelled.",
+      }[e.stage] || "";
+      msg.textContent = text;
+      if (e.url) $("#claudeLoginLink").href = e.url;
+      const open = e.stage === "link" || e.stage === "checking";
+      steps.hidden = !open;
+      btn.disabled = e.stage === "starting" || open;
+      $("#claudeLoginSend").disabled = e.stage !== "link";
+      if (e.stage === "link" && !e.message) $("#claudeLoginCode").value = "";
+    }
+
     function renderHealth(h) {
       const rows = [];
       const row = (cls, text, hint) => rows.push(`<div class="${cls}">${esc(text)}${hint ? `<br><small>${esc(hint)}</small>` : ""}</div>`);
       const t = (at) => at ? new Date(at).toLocaleTimeString() : "";
       if (!h.claude) row("unk", "Claude: checking…");
       else if (h.claude.loggedIn) row("ok", `Claude: signed in (${h.claude.method})`);
-      else row("bad", `Claude: not signed in (${h.claude.method})`, "On the child's PC, in PowerShell: & \"$env:USERPROFILE\\.local\\bin\\claude.exe\" auth login  (the installer puts claude there, not on PATH). Open the link on your own device, paste the code there. To stay signed in for a year: the same with setup-token instead of auth login, then setx CLAUDE_CODE_OAUTH_TOKEN \"<the token>\" and restart Robo.");
+      else row("bad", `Claude: not signed in (${h.claude.method})`, "Press \"Sign in to Claude\" below and follow the two steps.");
       if (h.claudeError) {
         const e = h.claudeError;
-        const hint = e.kind === "login" ? "Claude is signed out on the child's PC. In PowerShell there: & \"$env:USERPROFILE\\.local\\bin\\claude.exe\" auth login, then press New game." : e.kind === "limit" ? "The Claude subscription limit is used up. Robo works again after the reset time shown below, or with a bigger plan." : "Check the model in Settings, then press New game.";
+        const hint = e.kind === "login" ? "Claude is signed out on the child's PC. Press \"Sign in to Claude\" below and follow the two steps." : e.kind === "limit" ? "The Claude subscription limit is used up. Robo works again after the reset time shown below, or with a bigger plan." : "Check the model in Settings, then press New game.";
         row("bad", `Claude could not answer at ${t(e.at)}: ${e.text}`, hint);
       }
       if (h.studioLauncher === false) row("bad", "Roblox Studio: MCP launcher not found", "Install or update Roblox Studio, then start Robo again.");

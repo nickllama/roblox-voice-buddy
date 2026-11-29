@@ -136,6 +136,8 @@ export class RoboSession {
   get lastTurnOk() { return this.turnOk; }
   /** Why the last turn failed, for the parent's Health; null after a good turn. */
   get lastError() { return this.turnError; }
+  /** After a new sign-in the old error no longer applies. */
+  clearError() { this.turnError = null; }
   private turnOk = false;
   private turnError: { kind: "login" | "limit" | "other"; text: string; at: number } | null = null;
 

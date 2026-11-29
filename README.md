@@ -46,6 +46,14 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 Then set `language` and `parentPin` in `config\config.json` and run `scripts\launch.ps1`.
 </details>
 
+### Signing in to Claude from the panel
+
+When Health says Claude is not signed in (or "Claude could not answer"), press **Sign in to Claude**
+under Health, also from your phone. Open the link it shows, sign in with your Claude account, paste the
+code the page gives you into the panel and press **Send code**. Robo runs `claude auth login` on its PC
+for you, types the code in and restarts its conversation. A wrong code shows Claude's message and you
+can paste again.
+
 ### Staying signed in to Claude
 
 The installer puts Claude Code at `%USERPROFILE%\.local\bin\claude.exe`, which is usually not on
@@ -228,6 +236,7 @@ server/src/hotkey.ts  global push-to-talk key (uiohook-napi)
 server/src/handsFree.ts  hands-free mode: wake phrase, stop phrase, quiet time
 server/src/math.ts    multiplication practice between commands: facts, answers, stars
 server/src/bedtime.ts bedtime warning and good night by the family's local time
+server/src/claudeLogin.ts  Claude sign-in from the parent panel (runs claude auth login)
 ui/                   child's page, browser STT/TTS, hands-free listening, parent panel, ui/i18n.js
 scripts/              install, launch, shortcut, always-on-top, Studio check
 config/               example config, prompt

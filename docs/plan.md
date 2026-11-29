@@ -245,6 +245,17 @@ to 19:45 / 20:00 on the parent's request (2026-11-19). A night is named by
 its evening's date; each night warns once and sleeps once, and a parent's Continue holds for the
 rest of the night.
 
+### 6.4 Claude sign-in from the panel (2026-11-29)
+
+The parent asked to sign in through the panel instead of PowerShell (where `claude` is not even on
+PATH). `claude auth login` works without a terminal: it prints the link and reads the code from stdin,
+and after a wrong code it says so and waits again. `server/src/claudeLogin.ts` runs it (the configured
+CLI, else the one bundled with the Agent SDK), passes the link to the panel, types in the pasted code
+and relays the CLI's answer; on success it rechecks `claude auth status`, clears the last error and
+restarts the session. BROWSER is pointed at a missing program so no claude.ai page pops up over Robo
+on the child's screen. `claude setup-token` needs a real terminal (prints nothing without one), so the
+one-year token stays a PowerShell step.
+
 ---
 
 ## 7. Repository structure

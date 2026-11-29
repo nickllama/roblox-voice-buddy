@@ -11,6 +11,7 @@ import { type Config, loadConfig, loadPrompt, ROOT, saveConfigPatch, savePrompt 
 import { HandsFree } from "./handsFree.js";
 import { isStopCommand } from "./stopCommand.js";
 import { Bedtime, localClock, parseHM, validTimeZone } from "./bedtime.js";
+import { ClaudeLogin, claudeExe } from "./claudeLogin.js";
 import { type Fact, hasCommand, MathTrainer, parseTables } from "./math.js";
 import { startHotkey } from "./hotkey.js";
 import { minutes, phrases } from "./i18n.js";
@@ -231,7 +232,7 @@ function pushHealth() { broadcast({ type: "parent.health", health: healthSnapsho
 
 /** `claude auth status` prints JSON; exit code 1 when not signed in, so read stdout from the error too. */
 function checkClaudeAuth(): Promise<void> {
-  const exe = fs.existsSync(cfg.claude.executable) ? cfg.claude.executable : "claude";
+  const exe = claudeExe(cfg.claude.executable, ROOT);
   return new Promise((resolve) => {
     execFile(exe, ["auth", "status"], { timeout: 15_000, windowsHide: true }, (err, stdout) => {
       try {
@@ -243,6 +244,22 @@ function checkClaudeAuth(): Promise<void> {
       resolve();
     });
   });
+}
+
+// ---------- Claude sign-in from the panel ----------
+const claudeLogin = new ClaudeLogin(() => claudeExe(cfg.claude.executable, ROOT), (e) => {
+  broadcast({ type: "parent.claude.login", ...e }, true);
+  if (e.stage === "failed") log("error", `Claude sign-in failed: ${e.message ?? ""}`);
+  if (e.stage === "done") void afterClaudeLogin();
+});
+async function afterClaudeLogin() {
+  await checkClaudeAuth();
+  log("parent", `Claude sign-in from the panel: ${health.claude?.loggedIn ? `signed in (${health.claude.method})` : "the CLI finished but still reports not signed in"}`);
+  if (health.claude?.loggedIn) {
+    session.clearError();
+    if (!session.isBusy) await session.start(); // a fresh Claude process picks the new sign-in up
+  }
+  pushHealth();
 }
 
 let studioTimer: NodeJS.Timeout | null = null;
@@ -663,6 +680,7 @@ async function onCommand(c: Client, cmd: UiCommand) {
         c.ws.send(JSON.stringify(configEvent()));
         c.ws.send(JSON.stringify({ type: "parent.update", status: getStatus() }));
         c.ws.send(JSON.stringify({ type: "parent.health", health: healthSnapshot() } satisfies UiEvent));
+        if (claudeLogin.running && claudeLogin.state) c.ws.send(JSON.stringify({ type: "parent.claude.login", ...claudeLogin.state } satisfies UiEvent));
       }
       break;
     default:
@@ -720,6 +738,16 @@ async function onParentCommand(c: Client, cmd: UiCommand) {
       pushHealth();
       break;
     }
+    case "parent.claude.login.start":
+      log("parent", "Claude sign-in started from the panel");
+      claudeLogin.start();
+      break;
+    case "parent.claude.login.code":
+      if (!claudeLogin.sendCode(cmd.code)) c.ws.send(JSON.stringify({ type: "parent.claude.login", stage: "failed", message: "No sign-in is running. Press Sign in to Claude first." } satisfies UiEvent));
+      break;
+    case "parent.claude.login.cancel":
+      claudeLogin.cancel();
+      break;
     case "parent.fish.voices.add": {
       const have = new Set((cfg.tts.fish.voices ?? []).map((v) => v.id));
       const ids = parseVoiceIds(cmd.text).filter((id) => !have.has(id));

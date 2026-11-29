@@ -30,6 +30,8 @@ export type UiEvent =
   | { type: "parent.update"; status: unknown }
   | { type: "parent.health"; health: Health }
   | { type: "parent.log"; entries: unknown[] }
+  /** Claude sign-in from the panel: the link to open, then whether it worked. */
+  | { type: "parent.claude.login"; stage: "starting" | "link" | "checking" | "done" | "failed" | "cancelled"; url?: string; message?: string }
   /** Answer to parent.fish.voices.add: names that were added, IDs that were not found at Fish Audio. */
   | { type: "parent.fish.result"; added: string[]; failed: string[] };
 
@@ -135,7 +137,11 @@ export type UiCommand =
   | { type: "parent.break"; on: boolean }
   /** The parent's own list of Fish Audio voices (kept in config.json): text holds IDs or links to voice pages. */
   | { type: "parent.fish.voices.add"; text: string }
-  | { type: "parent.fish.voices.remove"; id: string };
+  | { type: "parent.fish.voices.remove"; id: string }
+  /** Claude sign-in from the panel instead of PowerShell: start it, send the code from claude.ai, or give up. */
+  | { type: "parent.claude.login.start" }
+  | { type: "parent.claude.login.code"; code: string }
+  | { type: "parent.claude.login.cancel" };
 
 /** Cuts a text stream into sentences for speech. */
 export class SentenceSplitter {
