@@ -292,6 +292,11 @@
       if (!h.claude) row("unk", "Claude: checking…");
       else if (h.claude.loggedIn) row("ok", `Claude: signed in (${h.claude.method})`);
       else row("bad", `Claude: not signed in (${h.claude.method})`, "On the child's PC, in PowerShell: claude auth login. Open the link on your own device, paste the code there.");
+      if (h.claudeError) {
+        const e = h.claudeError;
+        const hint = e.kind === "login" ? "Claude is signed out on the child's PC. In PowerShell there: claude auth login, then press New game." : e.kind === "limit" ? "The Claude subscription limit is used up. Robo works again after the reset time shown below, or with a bigger plan." : "Check the model in Settings, then press New game.";
+        row("bad", `Claude could not answer at ${t(e.at)}: ${e.text}`, hint);
+      }
       if (h.studioLauncher === false) row("bad", "Roblox Studio: MCP launcher not found", "Install or update Roblox Studio, then start Robo again.");
       else if (h.studioLauncher === true) row("ok", "Roblox Studio: installed with MCP support");
       if (h.studio) {

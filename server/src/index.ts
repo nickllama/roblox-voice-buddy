@@ -116,6 +116,20 @@ const mathOn = () => !!cfg.math.enabled && mathTables().length > 0;
 function mathText(kind: "mathTeach" | "mathAsk" | "mathRight" | "mathWrong", f: Fact): string {
   return P()[kind].replace("{a}", String(f.a)).replace("{b}", String(f.b)).replace("{c}", String(f.a * f.b)).replace("{stars}", String(math.stars));
 }
+/** A child's command finished. The fact for this command is chosen only now, and only if the command worked. */
+let mathAfterCommand = false;
+function afterTurn() {
+  const pending = mathAfterCommand;
+  mathAfterCommand = false;
+  if (!session.lastTurnOk) {
+    if (mathLine || pending) log("system", "multiplication: skipped, the command did not run");
+    mathLine = null;
+    return;
+  }
+  if (pending && mathOn()) { const step = math.afterCommand(mathTables()); mathLine = step.kind === "line" ? step : null; }
+  sayMathLine();
+}
+
 function sayMathLine() {
   if (!mathLine) return;
   const m = mathLine;
@@ -128,8 +142,9 @@ const MATH_BONUS_NOTE = "The child just earned stars by answering multiplication
 const session = new RoboSession(getCfg, (e) => {
   if (e.type === "notice") log("robo", e.text);
   broadcast(e);
-  // The reply is done: good night if it is bedtime, otherwise the multiplication line.
-  if (e.type === "state" && e.state === "idle" && !bedtimeTick()) sayMathLine();
+  // The reply is done: good night if it is bedtime, otherwise the multiplication line, but only after a task
+  // that really ran. When Claude cannot answer (signed out, limit), the child must not hear only maths questions.
+  if (e.type === "state" && e.state === "idle" && !bedtimeTick()) afterTurn();
   if (e.type === "state" && e.state === "idle") hf.touch(); // the quiet-time countdown starts when Robo finishes, not when the child asked
   if (e.type === "state" && e.state === "idle") stats.syncUsage(session.usage); // a request finished: add it to today's counters
   if (e.type === "studio" || (e.type === "state" && e.state === "idle")) pushHealth(); // init arrived, or a request finished: usage and model changed
@@ -154,7 +169,7 @@ function configEvent(): UiEvent {
 
 // ---------- health for the parent panel ----------
 const health: Health = {
-  claude: null, studioLauncher: null, studio: null, studioSession: null, browser: null, sttError: null, sttTest: null,
+  claude: null, claudeError: null, studioLauncher: null, studio: null, studioSession: null, browser: null, sttError: null, sttTest: null,
   sttProvider: cfg.stt.provider, ttsProvider: cfg.tts.provider, ttsVoicePinned: true, ttsError: null, ttsTest: null,
   model: null, configuredModel: null, usage: { requests: 0, turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0, last: null }, rateLimit: null,
   play: { startedAt: null, breakUntil: null, onBreak: false, maxMinutes: cfg.session.maxMinutes, breakMinutes: cfg.session.breakMinutes },
@@ -197,6 +212,7 @@ function healthSnapshot(): Health {
     ttsProvider: cfg.tts.provider,
     ttsVoicePinned: voicePinned(),
     model: session.model,
+    claudeError: session.lastError,
     configuredModel: cfg.claude.model,
     usage: session.usage,
     rateLimit: session.lastRateLimit,
@@ -514,7 +530,7 @@ async function onCommand(c: Client, cmd: UiCommand) {
       }
       // Hands-free: no spoken "let me think": the face shows it, and one more phrase in the room is one more thing to hear back.
       if (!session.say(text, "child", !!cmd.handsFree)) { broadcast({ type: "speak", text: P().waitBuilding, id: -1 }); break; }
-      if (mathOn()) { const step = math.afterCommand(mathTables()); mathLine = step.kind === "line" ? step : null; }
+      mathAfterCommand = mathOn(); // the line is picked when the reply is done (afterTurn)
       break;
     }
     case "heard":

@@ -38,6 +38,8 @@ export interface Health {
   /** Play timer: started at the first command of the sitting; break end (null = waits for the parent) while on a break. */
   play: { startedAt: number | null; breakUntil: number | null; onBreak: boolean; maxMinutes: number; breakMinutes: number };
   claude: { loggedIn: boolean; method: string } | null;
+  /** The last request failed before Claude could answer (signed out, usage limit, unknown model); null after a good one. */
+  claudeError: { kind: "login" | "limit" | "other"; text: string; at: number } | null;
   /** mcp.bat present; null outside Windows. */
   studioLauncher: boolean | null;
   /** Direct probe of the launcher (list_roblox_studios), refreshed at start and periodically. */

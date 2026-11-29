@@ -132,6 +132,12 @@ export class RoboSession {
   get model() { return this.modelName; }
   get usage() { return this.usageTotals; }
   get lastRateLimit() { return this.rateLimit; }
+  /** The last turn did its job: a real answer, not an API error, not stopped. Things that follow a task (the maths line) wait for this. */
+  get lastTurnOk() { return this.turnOk; }
+  /** Why the last turn failed, for the parent's Health; null after a good turn. */
+  get lastError() { return this.turnError; }
+  private turnOk = false;
+  private turnError: { kind: "login" | "limit" | "other"; text: string; at: number } | null = null;
 
   private get lang() { return this.getCfg().language; }
   private get p() { return phrases(this.lang); }
@@ -411,8 +417,20 @@ export class RoboSession {
         this.speakSentences(this.splitter.flush());
         this.endTts(true);
         this.addUsage(m);
-        if (m.subtype === "success") {
+        this.turnOk = false;
+        if (m.subtype === "success" && m.is_error) {
+          // The turn ended on an API error and result holds its text: "Not logged in · Please run /login",
+          // a usage limit, an unknown model. It is not an answer: nothing was built, nothing was said.
+          const text = String(m.result ?? "").slice(0, 300);
+          const kind = /log ?in|auth|credential|token/i.test(text) ? "login" : /limit|quota|usage|credit|billing|exceeded/i.test(text) ? "limit" : "other";
+          this.turnError = { kind, text, at: Date.now() };
+          log("error", `Claude could not answer (${kind}): ${text}`);
+          if (!this.interrupted) this.speak(kind === "other" ? this.p.wentWrong : this.p.needRest);
+          this.emit({ type: "error", text: `Claude: ${text}` });
+        } else if (m.subtype === "success") {
           log("robo", m.result);
+          this.turnOk = !this.interrupted;
+          this.turnError = null;
         } else {
           const sub: string = m.subtype;
           const errs = "errors" in m && Array.isArray(m.errors) ? (m.errors as string[]).join("; ") : sub;
