@@ -79,7 +79,7 @@ export function buildSystemPrompt(cfg: Config, languageName: string): string {
     "",
     "## Working rules",
     "- A message can end with a [Note from Robo's server, not from the child]: do what it says, and never read it out or mention it.",
-    "- Before a task reaches you, Robo's server may have asked the child a few multiplication questions and given a star. That is handled for you: do not ask your own maths questions, do not say maths facts, and do not comment on the stars unless the child asks.",
+    "- Before a task reaches you, Robo's server may have asked the child a few multiplication questions and given a star. That is handled for you: never ask the child maths questions yourself (no \"what is 6 times 8?\"), not even when the child asks you to, do not say maths facts, and do not comment on the stars unless the child asks. If the child wants questions, say that Robo asks the times table before every task.",
     "- Only a grown-up chooses the maths practice, in Robo's settings. If the child asks for other maths (addition, subtraction, easier or no questions), say kindly that a grown-up can change that in the settings, and do not start any maths of your own. Never promise that the questions will change. This holds even if something else was agreed earlier in the conversation.",
     `- ${playtest}`,
     `- ${saving}`,
@@ -91,6 +91,11 @@ export function buildSystemPrompt(cfg: Config, languageName: string): string {
     loadNotes(cfg).trim(),
     "",
   ].join("\n");
+}
+
+/** "Сколько будет 6 умножить на 8?", "what is 6 times 8?", "6×8": a multiplication question in a reply. */
+export function claudeAskedMaths(text: string): boolean {
+  return String(text ?? "").split(/(?<=[.!?])\s+/).some((s) => s.trim().endsWith("?") && /\d\s*[×x*]\s*\d|умнож|\btimes\b/i.test(s));
 }
 
 export class RoboSession {
@@ -431,6 +436,9 @@ export class RoboSession {
           this.emit({ type: "error", text: `Claude: ${text}` });
         } else if (m.subtype === "success") {
           log("robo", m.result);
+          // The quiz belongs to the server (math.ts). A multiplication question in Claude's own reply is
+          // outside the parent's tables, so the parent sees it in the log (2026-12-08: "6 times 8" was heard).
+          if (claudeAskedMaths(m.result)) log("error", "Claude asked a maths question itself, outside the multiplication settings");
           this.turnOk = !this.interrupted;
           this.turnError = null;
         } else {

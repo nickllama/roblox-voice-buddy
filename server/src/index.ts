@@ -561,7 +561,7 @@ async function onCommand(c: Client, cmd: UiCommand) {
         const f = math.start(text, mathTables());
         if (f) {
           log("child", text);
-          log("system", `multiplication: the task waits for ${mathPerTask()} right answers; asked ${f.a}x${f.b}`);
+          log("system", `multiplication: the task waits for ${mathPerTask()} right answers (tables ${mathTables().join(", ")}); asked ${f.a}x${f.b}`);
           sayMath(mathText("mathFirst", f));
           broadcast({ type: "state", state: "idle" });
           pushHealth();

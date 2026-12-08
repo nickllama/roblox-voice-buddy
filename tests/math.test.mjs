@@ -149,3 +149,11 @@ test("math: questions come in random order, not 2x2, 2x3, 2x4, and none repeats 
   const inOrder = asked.slice(1).filter((x, i) => x.a === asked[i].a && x.b === asked[i].b + 1).length;
   assert.ok(inOrder <= 4, `in table order ${inOrder} times: ${keys.join(" ")}`);
 });
+
+test("math: a multiplication question in Claude's own reply is noticed", async () => {
+  const { claudeAskedMaths } = await import("../server/src/agent/session.ts");
+  assert.equal(claudeAskedMaths("Построил замок! А сколько будет шесть умножить на восемь?"), true);
+  assert.equal(claudeAskedMaths("What is 6 x 8?"), true);
+  assert.equal(claudeAskedMaths("Готово! Замок стоит у спавна. Что строим дальше?"), false);
+  assert.equal(claudeAskedMaths("Я умножил башни: теперь их шесть."), false);
+});
