@@ -15,9 +15,8 @@ import fs from "node:fs";
  *
  * Which fact comes next: a simple Leitner scheme. Every fact has a box 0..4; a right answer moves it
  * up, a wrong one back to 0. A fact in box n is asked again after INTERVALS[n] other questions.
- * Facts that are due come first, then new facts, then the least known ones. The next fact is never the
- * one just asked and, when there is a choice, comes from another table: the parent asked for "another
- * multiplier" after a wrong answer, and in table order the child heard only 2x2, 2x3, 2x4 for days.
+ * The order is random (the parent asked for it twice: in table order the child heard 2x2, 2x3, 2x4),
+ * weighted so weak, new and due facts come more often; see pick().
  */
 
 export interface Fact { a: number; b: number }
@@ -30,8 +29,8 @@ interface MathFile {
   stars: number;
   /** Right answers in all; the bonus comes every bonusAfterRight of them. */
   right: number;
-  /** The fact asked last, so the next one is a different one. */
-  last?: string;
+  /** The last facts asked, newest last, so the next ones are different. */
+  recent?: string[];
 }
 
 export interface Quiz {
@@ -48,6 +47,8 @@ const INTERVALS = [1, 3, 6, 12, 25];
 export const LEARNED_BOX = 3;
 /** The second factor: 2..10 (the parent listed 2x2 up to 2x10). */
 const SECOND = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+/** How many of the last facts are not asked again right away. */
+const RECENT = 4;
 
 const key = (f: Fact) => `${f.a}x${f.b}`;
 
@@ -77,7 +78,7 @@ export class MathTrainer {
       if (raw && typeof raw.facts === "object" && raw.facts) {
         // Files from the earlier "teach after one command, ask after the next" mode have no "right": count it from the facts.
         const right = typeof raw.right === "number" ? raw.right : Object.values(raw.facts).reduce((n, f) => n + (f.right | 0), 0);
-        this.s = { facts: raw.facts, asked: raw.asked! | 0, stars: raw.stars! | 0, right, last: raw.last };
+        this.s = { facts: raw.facts, asked: raw.asked! | 0, stars: raw.stars! | 0, right, recent: Array.isArray(raw.recent) ? raw.recent : [] };
       }
     } catch {}
   }
@@ -96,7 +97,7 @@ export class MathTrainer {
     const f = this.pick(tables);
     if (!f) return null;
     this.q = { command, right: 0, fact: f };
-    this.s.last = key(f);
+    this.asked(f);
     this.save();
     return f;
   }
@@ -132,31 +133,44 @@ export class MathTrainer {
       this.s.stars += 1;
       this.q = null;
     } else {
-      next = this.pick(tables) ?? fact;
+      next = this.pick(tables, !right) ?? fact;
       q.fact = next;
-      this.s.last = key(next);
+      this.asked(next);
     }
     this.save();
     return { right, fact, given, quizRight: q.right, done, command: q.command, next, stars: this.s.stars, bonus };
   }
 
-  /** The next fact from the given tables. */
-  pick(tables: number[]): Fact | null {
+  /**
+   * The next fact from the given tables, at random. Weak and new facts are more likely, learned ones
+   * rarer, due ones (Leitner) twice as likely; the last few facts are skipped so nothing comes back at
+   * once, and another table is more likely than the last one. otherTable: only another table, when there
+   * is one (after a wrong answer the parent wants "another multiplier").
+   */
+  pick(tables: number[], otherTable = false): Fact | null {
     const every = tables.flatMap((a) => SECOND.map((b) => ({ a, b })));
     if (!every.length) return null;
-    const lastKey = this.s.last ?? "";
-    const lastTable = Number(lastKey.split("x")[0]);
-    const others = every.filter((f) => key(f) !== lastKey);
-    const all = others.length ? others : every;
-    const st = (f: Fact) => this.s.facts[key(f)];
-    const otherTable = (list: Fact[]) => { const o = list.filter((f) => f.a !== lastTable); return o.length ? o : list; };
-    const due = all.filter((f) => st(f) && st(f).box < 4 && st(f).due <= this.s.asked);
-    if (due.length) return otherTable(due).sort((x, y) => st(x).box - st(y).box || st(x).due - st(y).due)[0];
-    const fresh = all.filter((f) => !st(f));
-    if (fresh.length) return this.any(otherTable(fresh));
-    // Everything seen and nothing due: one of the least known.
-    const low = Math.min(...all.map((f) => st(f).box));
-    return this.any(otherTable(all.filter((f) => st(f).box === low)));
+    const recent = new Set((this.s.recent ?? []).slice(-Math.min(RECENT, every.length - 1)));
+    const lastTable = Number((this.s.recent ?? []).at(-1)?.split("x")[0]);
+    let pool = every.filter((f) => !recent.has(key(f)));
+    if (!pool.length) pool = every;
+    if (otherTable && pool.some((f) => f.a !== lastTable)) pool = pool.filter((f) => f.a !== lastTable);
+    const weight = (f: Fact) => {
+      const st = this.s.facts[key(f)];
+      let w = !st ? 3 : [4, 3, 2, 1, 0.5][st.box] ?? 0.5;
+      if (st && st.box < 4 && st.due <= this.s.asked) w *= 2;
+      if (f.a !== lastTable) w *= 1.5;
+      return w;
+    };
+    const ws = pool.map(weight);
+    let r = this.rng() * ws.reduce((x, y) => x + y, 0);
+    for (let i = 0; i < pool.length; i++) { r -= ws[i]; if (r < 0) return pool[i]; }
+    return pool[pool.length - 1];
+  }
+
+  /** Remember the fact asked, so the next few questions are other facts. */
+  private asked(f: Fact) {
+    this.s.recent = [...(this.s.recent ?? []), key(f)].slice(-RECENT);
   }
 
   private any<T>(list: T[]): T {

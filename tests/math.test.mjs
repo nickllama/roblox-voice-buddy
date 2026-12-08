@@ -131,3 +131,21 @@ test("math: a file from the earlier mode still loads, its right answers counted 
   assert.equal(m.progress([2]).right, 2);
   assert.equal(m.expectsAnswer, false);
 });
+
+test("math: questions come in random order, not 2x2, 2x3, 2x4, and none repeats within four questions", () => {
+  let seed = 11;
+  const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const m = new MathTrainer(file(), rng);
+  const tables = [2, 3, 4];
+  const asked = [];
+  let f = m.start("x y", tables);
+  for (let i = 0; i < 60; i++) {
+    asked.push(f);
+    const a = m.answer(i % 4 === 0 ? "1" : right(f), tables, 1000, 0); // one quiz that never ends, some wrong answers
+    f = a.next;
+  }
+  const keys = asked.map((x) => `${x.a}x${x.b}`);
+  for (let i = 1; i < keys.length; i++) assert.ok(!keys.slice(Math.max(0, i - 4), i).includes(keys[i]), `repeat at ${i}: ${keys.slice(0, i + 1).join(" ")}`);
+  const inOrder = asked.slice(1).filter((x, i) => x.a === asked[i].a && x.b === asked[i].b + 1).length;
+  assert.ok(inOrder <= 4, `in table order ${inOrder} times: ${keys.join(" ")}`);
+});
