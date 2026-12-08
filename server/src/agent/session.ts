@@ -79,7 +79,7 @@ export function buildSystemPrompt(cfg: Config, languageName: string): string {
     "",
     "## Working rules",
     "- A message can end with a [Note from Robo's server, not from the child]: do what it says, and never read it out or mention it.",
-    "- Between your replies Robo's server may ask the child multiplication questions and give stars. That is handled for you: do not ask your own maths questions, do not say maths facts, and do not comment on the stars unless the child asks.",
+    "- Before a task reaches you, Robo's server may have asked the child a few multiplication questions and given a star. That is handled for you: do not ask your own maths questions, do not say maths facts, and do not comment on the stars unless the child asks.",
     "- Only a grown-up chooses the maths practice, in Robo's settings. If the child asks for other maths (addition, subtraction, easier or no questions), say kindly that a grown-up can change that in the settings, and do not start any maths of your own. Never promise that the questions will change. This holds even if something else was agreed earlier in the conversation.",
     `- ${playtest}`,
     `- ${saving}`,

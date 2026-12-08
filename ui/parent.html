@@ -142,10 +142,11 @@
         <small>On: the microphone stays open. "Robo, hello" ("Робо, привет") starts a conversation and every phrase after it is a command, with no button; "Stop, Robo" ("Стоп, Робо") or the quiet time ends it (0 = only the stop phrase). The button keeps working. Robo does not listen while it speaks, so it cannot be interrupted by voice, only with the button. To find the wake phrase, speech in the room goes to the recognition service: with Deepgram only the pieces that contain speech, with Edge everything while this is on. What is not meant for Robo is dropped and never logged. A longer pause gives the child time to think mid-sentence but makes Robo answer later.</small>
       </div>
       <div class="row">
-        <label><input type="checkbox" id="mathOn"> Multiplication practice between commands</label>
-        <label>Tables <input id="mathTables" type="text" placeholder="2, 3, 4, 5" style="width:110px"></label>
-        <label>Stars for a surprise <input id="mathBonus" type="number" min="0" style="width:60px"></label>
-        <small>On: after a command Robo says one fact ("3 times 4 is 12, next time I'll ask"), after the next command it asks it, and the child's answer earns a star or hears the right answer again. Facts the child gets wrong come back sooner; learned ones rarely. Every so many stars Robo builds a small surprise in the game (0 = only stars). Robo checks the answers itself, so this costs no Claude requests. Progress is kept in workspace\math.json and shown in Health.</small>
+        <label><input type="checkbox" id="mathOn"> Multiplication before every task</label>
+        <label>Tables <input id="mathTables" type="text" placeholder="2, 3, 4" style="width:110px"></label>
+        <label>Right answers per task <input id="mathPerTask" type="number" min="1" max="10" style="width:60px"></label>
+        <label>Right answers for a surprise <input id="mathBonus" type="number" min="0" style="width:60px"></label>
+        <small>On: when the child gives Robo a task, Robo first says "First tell me the times table" and asks questions (the tables listed times 2 to 10). After the set number of right answers it does the task; wrong answers in between are fine, the child hears the right answer and gets another question. Each finished quiz earns a star; every so many right answers in all Robo also builds a small surprise in the game (0 = no surprises). Facts the child gets wrong come back sooner, learned ones rarely. Robo checks the answers itself, so the questions cost no Claude requests. Progress is kept in workspace\math.json and shown in Health.</small>
       </div>
       <div class="row">
         <label><input type="checkbox" id="bedOn"> Bedtime</label>
@@ -222,7 +223,7 @@
         policy: { askBeforeDelete: $("#askDelete").checked, askBeforeGenerate: $("#askGen").checked, playtest: $("#playtest").checked, saveProgress: $("#saveProgress").checked },
         session: { maxMinutes: Number($("#maxMin").value) || 0, breakMinutes: Number($("#breakMin").value) || 0 },
         bedtime: { enabled: $("#bedOn").checked, warnAt: $("#bedWarn").value.trim() || "19:45", at: $("#bedAt").value.trim() || "20:00", wakeAt: $("#bedWake").value.trim() || "07:00", timeZone: $("#bedTz").value.trim() },
-        math: { enabled: $("#mathOn").checked, tables: $("#mathTables").value.split(/[\s,;]+/).map(Number).filter((n) => n >= 2 && n <= 10), bonusEvery: Math.max(0, Number($("#mathBonus").value) || 0) },
+        math: { enabled: $("#mathOn").checked, tables: $("#mathTables").value.split(/[\s,;]+/).map(Number).filter((n) => n >= 2 && n <= 10), perTask: Math.min(10, Math.max(1, Number($("#mathPerTask").value) || 3)), bonusAfterRight: Math.max(0, Number($("#mathBonus").value) || 0) },
         handsFree: { enabled: $("#hfOn").checked, sleepAfterMin: Math.max(0, Number($("#hfSleep").value) || 0), pauseMs: Math.round(Math.min(4, Math.max(0.6, Number($("#hfPause").value) || 1.5)) * 1000) },
         claude: { model: $("#model").value || null },
         window: { anchor: $("#winAnchor").value, width: Number($("#winW").value) || 340, height: Number($("#winH").value) || 460 },
@@ -266,7 +267,7 @@
           $("#askDelete").checked = config.policy.askBeforeDelete; $("#askGen").checked = config.policy.askBeforeGenerate; $("#playtest").checked = !!config.policy.playtest; $("#saveProgress").checked = !!config.policy.saveProgress;
           $("#maxMin").value = config.session.maxMinutes; $("#breakMin").value = config.session.breakMinutes ?? 15;
           $("#bedOn").checked = !!config.bedtime?.enabled; $("#bedWarn").value = config.bedtime?.warnAt ?? "19:45"; $("#bedAt").value = config.bedtime?.at ?? "20:00"; $("#bedWake").value = config.bedtime?.wakeAt ?? "07:00"; $("#bedTz").value = config.bedtime?.timeZone ?? "";
-          $("#mathOn").checked = !!config.math?.enabled; $("#mathTables").value = (config.math?.tables ?? [2, 3, 4, 5]).join(", "); $("#mathBonus").value = config.math?.bonusEvery ?? 5;
+          $("#mathOn").checked = !!config.math?.enabled; $("#mathTables").value = (config.math?.tables ?? [2, 3, 4]).join(", "); $("#mathPerTask").value = config.math?.perTask ?? 3; $("#mathBonus").value = config.math?.bonusAfterRight ?? 10;
           $("#hfOn").checked = !!config.handsFree?.enabled; $("#hfSleep").value = config.handsFree?.sleepAfterMin ?? 2; $("#hfPause").value = ((config.handsFree?.pauseMs ?? 1500) / 1000).toFixed(1);
           $("#model").value = config.claude?.model || "";
           $("#winAnchor").value = config.window?.anchor || "bottom-left";
@@ -359,7 +360,7 @@
       else row("unk", `Speech output (${h.ttsProvider}): not tested`, "Press \"Test voice\" to hear Robo on the child's PC.");
       if (h.ttsVoicePinned === false) row("bad", "Voice: Fish Audio has no voice chosen, so the voice can change between replies", "Pick a voice in \"Fish Audio voice\" below and save. With a voice chosen every reply uses that one voice.");
       if (h.bedtime) { const b = h.bedtime; row(b.tonight === "sleeping" ? "unk" : "ok", `Bedtime: warning ${b.warnAt}, bed ${b.at}, wake ${b.wakeAt}; local time now ${b.local} (${b.timeZone})${b.clockOffsetSec ? `, PC clock off by ${b.clockOffsetSec} s and corrected` : ""}${b.tonight === "sleeping" ? ". Robo is asleep for the night" : ""}`, b.tonight === "sleeping" ? "\"Continue now\" lets the child go on for the rest of tonight." : "If the local time is wrong, set the time zone below."); }
-      if (h.math) row("ok", `Multiplication: ${h.math.stars} stars; learned ${h.math.tables.map((x) => `×${x.table}: ${x.learned} of ${x.total}`).join(", ")}`, "A fact counts as learned after three right answers in a row, spread over time.");
+      if (h.math) row("ok", `Multiplication: ${h.math.stars} stars, ${h.math.right ?? 0} right answers; learned ${h.math.tables.map((x) => `×${x.table}: ${x.learned} of ${x.total}`).join(", ")}`, "A fact counts as learned after three right answers in a row, spread over time.");
       if (h.handsFree?.on) row("ok", h.handsFree.awake ? "Hands-free: Robo is awake and takes what it hears as commands" : "Hands-free: waiting for \"Robo, hello\"", "If the wake phrase does not work, the log below shows what Robo heard instead of it.");
       if (h.play) {
         const p = h.play;

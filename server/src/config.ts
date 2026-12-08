@@ -57,10 +57,11 @@ export interface Config {
    */
   handsFree: { enabled: boolean; sleepAfterMin: number; pauseMs: number };
   /**
-   * Multiplication practice by voice between commands (off by default, see server/src/math.ts).
-   * tables: which tables to practise; bonusEvery: stars for one surprise in the game (0 = no surprises).
+   * Multiplication before every task (off by default, see server/src/math.ts). tables: the first factors to ask
+   * (the second is 2..10); perTask: right answers before Robo starts the task; bonusAfterRight: right answers
+   * in all for one surprise in the game (0 = no surprises).
    */
-  math: { enabled: boolean; tables: number[]; bonusEvery: number };
+  math: { enabled: boolean; tables: number[]; perTask: number; bonusAfterRight: number };
   /**
    * Bedtime by the family's local time (off by default, see server/src/bedtime.ts): a warning at warnAt, good night
    * and no more work at "at", until wakeAt. timeZone: IANA name such as "Europe/Berlin"; empty = the PC's own zone.

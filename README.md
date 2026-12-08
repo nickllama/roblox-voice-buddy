@@ -163,17 +163,18 @@ stops the current work and its speech and says "Okay, stopping the build" ("Хо
 works without the button, also while Robo is talking; "Stop, Robo" still ends the conversation. A
 command that merely contains the word ("put a stop sign here") is not a stop.
 
-### Multiplication practice
+### Multiplication before every task
 
-Off by default; turn it on in **Settings** and pick the tables (2, 3, 4, 5 to start). Between game
-commands Robo teaches the times table by voice: after one command it says a fact ("3 times 4 is 12,
-next time I'll ask"), after the next command it asks it, and the child's next phrase is the answer.
-Right earns a star and the next fact; wrong hears the right answer, and the same fact is asked again
-after the next command. Facts the child gets wrong come back sooner, learned ones rarely. Every 5 stars
-(set in Settings, 0 = only stars) Robo builds a small surprise in the game as the bonus. Robo checks the
-answers itself, so the questions cost no Claude requests; only the surprise does. The child cannot
-switch the practice to other maths by asking Robo: only the settings change it. Progress is kept in
-`workspace\math.json` and Health shows stars and learned facts per table.
+Off by default; turn it on in **Settings**. When the child gives Robo a task, Robo first says "First
+tell me the times table" and asks questions: the tables listed in Settings (2, 3, 4 to start) times 2
+to 10, mixed. Robo keeps the task and starts it after 3 right answers (set in Settings); wrong answers
+in between are fine, the child hears the right answer and gets another question. "I don't know" counts
+as wrong. Another task said instead of an answer replaces the kept one, and the question is repeated;
+"Stop" ends the quiz and forgets the task. Each finished quiz earns a star, and every 10 right answers
+(set in Settings, 0 = none) Robo also builds a small surprise in the game. Robo checks the answers
+itself, so the questions cost no Claude requests. The child cannot switch the practice to other maths
+by asking Robo: only the settings change it. Progress is kept in `workspace\math.json` and Health shows
+stars, right answers and learned facts per table.
 
 ### Hands-free mode
 
@@ -234,7 +235,7 @@ server/src/speech     ElevenLabs and Fish Audio TTS (WebSocket streaming), Deepg
 server/src/i18n.ts    child-facing phrases per language (en, ru)
 server/src/hotkey.ts  global push-to-talk key (uiohook-napi)
 server/src/handsFree.ts  hands-free mode: wake phrase, stop phrase, quiet time
-server/src/math.ts    multiplication practice between commands: facts, answers, stars
+server/src/math.ts    multiplication quiz before every task: facts, answers, stars
 server/src/bedtime.ts bedtime warning and good night by the family's local time
 server/src/claudeLogin.ts  Claude sign-in from the parent panel (runs claude auth login)
 ui/                   child's page, browser STT/TTS, hands-free listening, parent panel, ui/i18n.js

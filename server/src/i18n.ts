@@ -32,11 +32,15 @@ export interface Phrases {
   /** The child said "stop": while Robo was working, and when there was nothing to stop. */
   stopBuild: string;
   nothingToStop: string;
-  /** Multiplication practice. {a} {b} are the factors, {c} the product, {stars} the star count. */
-  mathTeach: string;
-  mathAsk: string;
-  mathRight: string;
-  mathWrong: string;
+  /**
+   * Multiplication before a task. {a} {b}: the question; {pa} {pb} {pc}: the fact just answered wrong and its product;
+   * {stars}: stars so far. mathFirst opens the quiz, mathAgain repeats the question when the child said something else.
+   */
+  mathFirst: string;
+  mathRightNext: string;
+  mathWrongNext: string;
+  mathAgain: string;
+  mathDone: string;
   /** Hands-free mode: the answer to the wake phrase, and to the stop phrase. */
   handsFreeHello: string;
   handsFreeBye: string;
@@ -70,10 +74,11 @@ const en: Phrases = {
   bedNow: "Time for bed! Good night, see you tomorrow.",
   stopBuild: "Okay, stopping the build.",
   nothingToStop: "Okay. I'm not building anything right now.",
-  mathTeach: "Remember: {a} times {b} is {c}. Next time I'll ask you!",
-  mathAsk: "Question for a star: what is {a} times {b}?",
-  mathRight: "Right, {c}! Here's a star. You have {stars} stars.",
-  mathWrong: "Almost! {a} times {b} is {c}. I'll ask again.",
+  mathFirst: "First tell me the times table. What is {a} times {b}?",
+  mathRightNext: "Right! Next one: what is {a} times {b}?",
+  mathWrongNext: "Not quite. {pa} times {pb} is {pc}. And what is {a} times {b}?",
+  mathAgain: "First answer me: what is {a} times {b}?",
+  mathDone: "Right! Well done, here's a star. Stars: {stars}. Now I'm building!",
   handsFreeHello: "Hi! I'm listening.",
   handsFreeBye: "Bye! Call me when you need me.",
   objectWord: "object",
@@ -104,10 +109,11 @@ const ru: Phrases = {
   bedNow: "Пора спать! Спокойной ночи, увидимся завтра.",
   stopBuild: "Хорошо, останавливаю стройку.",
   nothingToStop: "Хорошо. Я сейчас ничего не строю.",
-  mathTeach: "Запомни: {a} умножить на {b} будет {c}. В следующий раз спрошу!",
-  mathAsk: "Вопрос на звезду: сколько будет {a} умножить на {b}?",
-  mathRight: "Правильно, {c}! Держи звезду. Звёзд у тебя: {stars}.",
-  mathWrong: "Почти! {a} умножить на {b} будет {c}. Спрошу ещё раз.",
+  mathFirst: "Сначала скажи мне таблицу умножения. Сколько будет {a} умножить на {b}?",
+  mathRightNext: "Правильно! Следующий: сколько будет {a} умножить на {b}?",
+  mathWrongNext: "Не совсем. {pa} умножить на {pb} будет {pc}. А сколько будет {a} умножить на {b}?",
+  mathAgain: "Сначала ответь: сколько будет {a} умножить на {b}?",
+  mathDone: "Правильно! Молодец, держи звезду. Звёзд у тебя: {stars}. Теперь строю!",
   handsFreeHello: "Привет! Я слушаю.",
   handsFreeBye: "Пока! Позови меня, когда понадоблюсь.",
   objectWord: "объект",

@@ -12,7 +12,7 @@ import { HandsFree } from "./handsFree.js";
 import { isStopCommand } from "./stopCommand.js";
 import { Bedtime, localClock, parseHM, validTimeZone } from "./bedtime.js";
 import { ClaudeLogin, claudeExe } from "./claudeLogin.js";
-import { type Fact, hasCommand, MathTrainer, parseTables } from "./math.js";
+import { type Fact, hasCommand, isDontKnow, lastNumber, MathTrainer, parseTables } from "./math.js";
 import { startHotkey } from "./hotkey.js";
 import { minutes, phrases } from "./i18n.js";
 import { log, recent } from "./log.js";
@@ -31,7 +31,7 @@ const getCfg = () => cfg;
 const UI_DIR = path.join(ROOT, "ui");
 const ttsCache = new TtsCache(path.join(ROOT, "workspace", "tts-cache"));
 const stats = new DailyStats(path.join(cfg.claude.workspace, "stats.json"));
-const math = new MathTrainer(path.join(cfg.claude.workspace, "math.json"), Math.max(0, Number(cfg.math?.bonusEvery ?? 5) || 0));
+const math = new MathTrainer(path.join(cfg.claude.workspace, "math.json"));
 const lang = () => cfg.language.split("-")[0];
 const P = () => phrases(cfg.language);
 
@@ -109,43 +109,32 @@ function handsFreeEvent(): UiEvent {
 }
 function pushHandsFree() { broadcast(handsFreeEvent()); pushHealth(); }
 
-// ---------- multiplication practice ----------
-// mathLine: what Robo says when the current reply is done (teach a fact, or ask one).
-let mathLine: { line: "teach" | "ask"; fact: Fact } | null = null;
+// ---------- multiplication before a task ----------
+// With the practice on, a task from the child waits behind a short quiz (see math.ts): Robo keeps the task,
+// asks until the child has given perTask right answers, then starts it.
 const mathTables = () => parseTables(cfg.math.tables);
 const mathOn = () => !!cfg.math.enabled && mathTables().length > 0;
-function mathText(kind: "mathTeach" | "mathAsk" | "mathRight" | "mathWrong", f: Fact): string {
-  return P()[kind].replace("{a}", String(f.a)).replace("{b}", String(f.b)).replace("{c}", String(f.a * f.b)).replace("{stars}", String(math.stars));
+const mathPerTask = () => Math.min(10, Math.max(1, Math.round(Number(cfg.math.perTask) || 3)));
+const mathBonusAfter = () => Math.max(0, Math.round(Number(cfg.math.bonusAfterRight) || 0));
+type MathPhrase = "mathFirst" | "mathRightNext" | "mathWrongNext" | "mathAgain" | "mathDone";
+function mathText(kind: MathPhrase, q: Fact | null, prev?: Fact): string {
+  let t = P()[kind];
+  if (q) t = t.replace("{a}", String(q.a)).replace("{b}", String(q.b));
+  if (prev) t = t.replace("{pa}", String(prev.a)).replace("{pb}", String(prev.b)).replace("{pc}", String(prev.a * prev.b));
+  return t.replace("{stars}", String(math.stars));
 }
-/** A child's command finished. The fact for this command is chosen only now, and only if the command worked. */
-let mathAfterCommand = false;
-function afterTurn() {
-  const pending = mathAfterCommand;
-  mathAfterCommand = false;
-  if (!session.lastTurnOk) {
-    if (mathLine || pending) log("system", "multiplication: skipped, the command did not run");
-    mathLine = null;
-    return;
-  }
-  if (pending && mathOn()) { const step = math.afterCommand(mathTables()); mathLine = step.kind === "line" ? step : null; }
-  sayMathLine();
+/** Numbers in Robo's last quiz phrase: a phrase that ends on one of them is Robo heard back, not an answer. */
+let mathSaid = new Set<number>();
+function sayMath(text: string) {
+  mathSaid = new Set((text.match(/\d+/g) ?? []).map(Number));
+  broadcast({ type: "speak", text, id: -1 });
 }
-
-function sayMathLine() {
-  if (!mathLine) return;
-  const m = mathLine;
-  mathLine = null;
-  broadcast({ type: "speak", text: mathText(m.line === "teach" ? "mathTeach" : "mathAsk", m.fact), id: -1 });
-  log("system", `multiplication: ${m.line} ${m.fact.a}x${m.fact.b}`);
-}
-const MATH_BONUS_NOTE = "The child just earned stars by answering multiplication questions. As the bonus, add one small fun surprise to the game near where the child is building (for example a golden star statue, a little fountain of sparkles or a treasure chest), at most 20 parts, then say in one short sentence that this is the bonus for the stars. Ask nothing.";
+const mathBonusNote = () => `The child has just reached another ${mathBonusAfter()} right answers in the multiplication quiz. As the bonus, add one small fun surprise to the game near where the child is building (for example a golden star statue, a little fountain of sparkles or a treasure chest), at most 20 parts, and say in one short sentence that this is the bonus for the right answers. Then do the child's task as usual.`;
 
 const session = new RoboSession(getCfg, (e) => {
   if (e.type === "notice") log("robo", e.text);
   broadcast(e);
-  // The reply is done: good night if it is bedtime, otherwise the multiplication line, but only after a task
-  // that really ran. When Claude cannot answer (signed out, limit), the child must not hear only maths questions.
-  if (e.type === "state" && e.state === "idle" && !bedtimeTick()) afterTurn();
+  if (e.type === "state" && e.state === "idle") bedtimeTick(); // the reply is done: good night now if it is bedtime
   if (e.type === "state" && e.state === "idle") hf.touch(); // the quiet-time countdown starts when Robo finishes, not when the child asked
   if (e.type === "state" && e.state === "idle") stats.syncUsage(session.usage); // a request finished: add it to today's counters
   if (e.type === "studio" || (e.type === "state" && e.state === "idle")) pushHealth(); // init arrived, or a request finished: usage and model changed
@@ -325,7 +314,7 @@ function startBedtime(msUntilWake: number) {
   play.bedtime = true;
   play.breakUntil = Date.now() + msUntilWake;
   play.startedAt = null;
-  mathLine = null;
+  math.cancel();
   hf.sleep();
   broadcast(handsFreeEvent());
   log("system", `bedtime: good night until ${cfg.bedtime.wakeAt} (${localClock(realNow(), cfg.bedtime.timeZone).hm} local time)`);
@@ -364,7 +353,7 @@ function startBreak(reason: string) {
   const min = cfg.session.breakMinutes;
   play.onBreak = true;
   play.bedtime = false;
-  mathLine = null;
+  math.cancel();
   hf.sleep();
   broadcast(handsFreeEvent());
   stats.breakStarted();
@@ -423,9 +412,9 @@ function settleState() {
  */
 let pressInterruptedAt = 0;
 async function stopWork(text: string, talking = false) {
-  const working = talking || session.isBusy || Date.now() - pressInterruptedAt < 60_000;
+  const working = talking || session.isBusy || math.expectsAnswer || Date.now() - pressInterruptedAt < 60_000;
   pressInterruptedAt = 0;
-  mathLine = null;
+  math.cancel();
   log("child", text);
   if (session.isBusy) await session.interrupt();
   else broadcast({ type: "speak.cancel" }); // Robo may still be talking after its work is done: stop that too
@@ -450,9 +439,18 @@ async function onHeard(c: Client, raw: string, duringSpeech = false) {
   if (duringSpeech && !sleepPhrase) { settleState(); return; }
   const a = hf.hear(text);
   switch (a.kind) {
-    case "echo":
+    case "echo": {
+      // A quiz answer often repeats Robo's question ("два умножить на три шесть") and so looks like echo.
+      // It is the child when it ends on a number Robo did not just say: an echo ends on Robo's own numbers.
+      const q = mathOn() ? math.quiz : null;
+      const n = lastNumber(text);
+      if (q && hf.awake && (isDontKnow(text) || (n !== null && !mathSaid.has(n)))) {
+        await onCommand(c, { type: "utterance", text, handsFree: true });
+        return;
+      }
       log("system", `hands-free: Robo heard itself, dropped: "${text}"`);
       break;
+    }
     case "ignore":
       // Only half-matches are logged, so the parent can see why the wake phrase did not work.
       // The rest of what is said in the room is not written anywhere.
@@ -468,7 +466,7 @@ async function onHeard(c: Client, raw: string, duringSpeech = false) {
     case "sleep":
       log("system", `hands-free: stopped listening on "${text}"`);
       pushHandsFree();
-      mathLine = null;
+      math.cancel();
       if (session.isBusy) await session.interrupt();
       broadcast({ type: "speak", text: P().handsFreeBye, id: -1 });
       break;
@@ -481,29 +479,42 @@ async function onHeard(c: Client, raw: string, duringSpeech = false) {
 }
 
 /**
- * The child's phrase while a multiplication question is open. Returns false when it holds no number,
- * so it goes on as an ordinary command. A bare answer is handled here without Claude; an answer with a
- * command in it, or one that earned the bonus, also goes to Claude after the right-or-wrong line.
+ * The child's phrase while the multiplication quiz is open. An answer is checked here without Claude:
+ * right or wrong, then the next question, or after the last right answer the kept task goes to Claude.
+ * A phrase with no number is not an answer: a new task replaces the kept one, and the question is repeated.
  */
-async function onMathAnswer(text: string): Promise<boolean> {
-  const a = math.answer(text, mathTables());
-  if (!a) return false;
-  if (play.startedAt === null) { play.startedAt = Date.now(); }
-  stats.command();
+async function onQuizPhrase(text: string) {
+  const q = math.quiz;
+  if (!q) return;
   if (hf.awake) hf.touch();
   log("child", text);
-  log("system", `multiplication: ${a.fact.a}x${a.fact.b}, answered ${a.given}, ${a.right ? "right" : "wrong"}, stars ${a.stars}${a.bonus ? ", bonus" : ""}`);
-  broadcast({ type: "speak", text: mathText(a.right ? "mathRight" : "mathWrong", a.fact), id: -1 });
-  const teachNext = a.right && a.next ? { line: "teach" as const, fact: a.next } : null;
-  const command = hasCommand(text) ? text : "";
-  if ((command || a.bonus) && session.studio !== false) {
-    if (session.say(command, "child", hf.awake, a.bonus ? MATH_BONUS_NOTE : "")) { mathLine = teachNext; pushHealth(); return true; }
+  // "Девять, а теперь построй замок": the answer, and a new task instead of the kept one.
+  const newTask = !isDontKnow(text) && text.split(/\s+/).filter(Boolean).length >= 2 && hasCommand(text);
+  const a = math.answer(text, mathTables(), mathPerTask(), mathBonusAfter());
+  if (!a) {
+    if (newTask) { math.replaceCommand(text); log("system", "multiplication: the child gave another task, kept instead of the first one"); }
+    sayMath(mathText("mathAgain", q.fact));
+    broadcast({ type: "state", state: "idle" });
+    return;
   }
-  mathLine = teachNext;
-  sayMathLine();
-  broadcast({ type: "state", state: "idle" });
+  log("system", `multiplication: ${a.fact.a}x${a.fact.b}, answered ${a.given < 0 ? "\"don't know\"" : a.given}, ${a.right ? "right" : "wrong"}, ${a.quizRight} of ${mathPerTask()}${a.bonus ? ", bonus" : ""}`);
+  if (!a.done) {
+    if (newTask) math.replaceCommand(text);
+    sayMath(mathText(a.right ? "mathRightNext" : "mathWrongNext", a.next, a.fact));
+    broadcast({ type: "state", state: "idle" });
+    pushHealth();
+    return;
+  }
+  const task = newTask ? text : a.command;
+  log("system", `multiplication: done, star ${a.stars}; starting the task: ${task}`);
+  sayMath(mathText("mathDone", null));
   pushHealth();
-  return true;
+  if (session.studio === false) {
+    broadcast({ type: "speak", text: P().openStudio, id: -1 });
+    broadcast({ type: "state", state: "idle" });
+    return;
+  }
+  if (!session.say(task, "child", true, a.bonus ? mathBonusNote() : "")) broadcast({ type: "speak", text: P().waitBuilding, id: -1 });
 }
 
 // ---------- command handling ----------
@@ -511,7 +522,7 @@ async function onCommand(c: Client, cmd: UiCommand) {
   switch (cmd.type) {
     case "ptt.down":
       if (play.onBreak) return;
-      if (session.isBusy) { mathLine = null; pressInterruptedAt = Date.now(); await session.interrupt(); }
+      if (session.isBusy) { pressInterruptedAt = Date.now(); await session.interrupt(); }
       broadcast({ type: "state", state: "listen" });
       break;
     case "ptt.up":
@@ -528,8 +539,8 @@ async function onCommand(c: Client, cmd: UiCommand) {
         // while Robo is busy is dropped silently instead of answered with "say it again".
         if (session.isBusy) return;
       }
-      // Robo asked a multiplication question: a phrase with a number in it is the answer.
-      if (mathOn() && math.expectsAnswer && !session.isBusy && (await onMathAnswer(text))) return;
+      // The multiplication quiz is open: this phrase is the answer (or another task, kept for after the quiz).
+      if (mathOn() && math.expectsAnswer && !session.isBusy) { await onQuizPhrase(text); return; }
       if (cmd.handsFree && text.split(/\s+/).length < 2) { settleState(); return; }
       if (play.startedAt === null) { play.startedAt = Date.now(); pushHealth(); }
       stats.command();
@@ -545,16 +556,27 @@ async function onCommand(c: Client, cmd: UiCommand) {
         log("system", "Studio not connected, utterance dropped: " + text);
         return;
       }
+      // Multiplication first: Robo keeps the task and asks; the task starts after the quiz (onQuizPhrase).
+      if (mathOn() && !session.isBusy) {
+        const f = math.start(text, mathTables());
+        if (f) {
+          log("child", text);
+          log("system", `multiplication: the task waits for ${mathPerTask()} right answers; asked ${f.a}x${f.b}`);
+          sayMath(mathText("mathFirst", f));
+          broadcast({ type: "state", state: "idle" });
+          pushHealth();
+          break;
+        }
+      }
       // Hands-free: no spoken "let me think": the face shows it, and one more phrase in the room is one more thing to hear back.
       if (!session.say(text, "child", !!cmd.handsFree)) { broadcast({ type: "speak", text: P().waitBuilding, id: -1 }); break; }
-      mathAfterCommand = mathOn(); // the line is picked when the reply is done (afterTurn)
       break;
     }
     case "heard":
       await onHeard(c, cmd.text, !!cmd.duringSpeech);
       break;
     case "stop":
-      mathLine = null;
+      math.cancel();
       await session.interrupt();
       break;
     case "diag": {
@@ -720,7 +742,7 @@ async function onParentCommand(c: Client, cmd: UiCommand) {
       scheduleUpdateChecks();
       broadcast(configEvent());
       if (!cfg.handsFree.enabled) hf.sleep();
-      math.bonusEvery = Math.max(0, Number(cfg.math.bonusEvery) || 0);
+      if (!mathOn()) math.cancel();
       if (cfg.bedtime.enabled) {
         const bad = [!validTimeZone(cfg.bedtime.timeZone) && `time zone "${cfg.bedtime.timeZone}" is unknown (use a name like Europe/Berlin); the PC's zone is used`, parseHM(cfg.bedtime.at) === null && `bedtime "${cfg.bedtime.at}" is not a time like 20:30`].filter(Boolean);
         for (const b of bad) log("error", `bedtime: ${b}`);

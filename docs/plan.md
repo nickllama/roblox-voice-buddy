@@ -233,6 +233,14 @@ answer is often one word. The line is spoken only after the streamed reply has f
 and on 2026-11-19 the two were heard at once. The system prompt forbids Claude its own maths and
 changing the practice on the child's request (the child had talked it into "addition only").
 
+Changed on 2026-12-08 at the parent's request: the quiz now comes before every task instead of one
+fact between commands. The task waits (kept in memory only, so a restart never starts an old task)
+until `perTask` right answers (3), wrong ones in between allowed; a wrong answer hears the right one and
+the next question comes from another table when possible. Tables 2, 3, 4 times 2..10. One star per
+finished quiz, a surprise every `bonusAfterRight` (10) right answers. In hands-free mode a quiz answer
+often repeats Robo's question and looks like echo; it is taken when its last number is not one Robo
+said in its last quiz phrase.
+
 ### 6.3 Bedtime (2026-11-19, off by default)
 
 `server/src/bedtime.ts`: a warning at `warnAt`, good night at `at`, no work until `wakeAt`, by the

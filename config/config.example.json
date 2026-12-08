@@ -53,8 +53,9 @@
 
   "math": {
     "enabled": false,
-    "tables": [2, 3, 4, 5],
-    "bonusEvery": 5
+    "tables": [2, 3, 4],
+    "perTask": 3,
+    "bonusAfterRight": 10
   },
 
   "bedtime": {

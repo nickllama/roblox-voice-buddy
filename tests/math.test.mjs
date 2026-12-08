@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { MathTrainer, lastNumber, hasCommand, parseTables } from "../server/src/math.ts";
+import { MathTrainer, lastNumber, hasCommand, isDontKnow, parseTables } from "../server/src/math.ts";
 
 const file = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "robo-math-")), "math.json");
 
@@ -29,95 +29,105 @@ test("math: tables from the panel", () => {
   assert.deepEqual(parseTables([4, "7"]), [4, 7]);
 });
 
-test("math: teach after one command, ask after the next, a right answer earns a star and teaches the next fact", () => {
-  const m = new MathTrainer(file(), 5, () => 0);
-  assert.deepEqual(m.afterCommand([2]), { kind: "line", line: "teach", fact: { a: 2, b: 2 } });
-  assert.equal(m.expectsAnswer, false);
-  assert.equal(m.answer("4", [2]), null); // nothing was asked yet
-  assert.deepEqual(m.afterCommand([2]), { kind: "line", line: "ask", fact: { a: 2, b: 2 } });
-  assert.equal(m.expectsAnswer, true);
-  assert.equal(m.answer("построй дом", [2]), null); // no number: an ordinary command
-  const a = m.answer("четыре", [2]);
-  assert.equal(a.right, true);
-  assert.equal(a.stars, 1);
-  assert.deepEqual(a.next, { a: 2, b: 3 });
-  // the next fact was taught with the feedback: the next command asks it
-  assert.deepEqual(m.afterCommand([2]), { kind: "line", line: "ask", fact: { a: 2, b: 3 } });
-});
+const right = (f) => String(f.a * f.b);
 
-test("math: a wrong answer gets no star and the same fact is asked again after the next command", () => {
-  const m = new MathTrainer(file(), 5, () => 0);
-  m.afterCommand([3]); m.afterCommand([3]);
-  const a = m.answer("пять", [3]);
+test("math: \"I don't know\" is a wrong answer, a phrase without a number is not an answer", () => {
+  assert.equal(isDontKnow("не знаю"), true);
+  assert.equal(isDontKnow("я забыл"), true);
+  assert.equal(isDontKnow("не знаю, шесть"), false);
+  const m = new MathTrainer(file(), () => 0);
+  m.start("построй дом", [2]);
+  assert.equal(m.answer("построй замок", [2], 3, 10), null);
+  const a = m.answer("не знаю", [2], 3, 10);
   assert.equal(a.right, false);
-  assert.equal(a.stars, 0);
-  assert.equal(a.next, null);
-  assert.deepEqual(m.afterCommand([3]), { kind: "line", line: "ask", fact: { a: 3, b: 2 } });
+  assert.equal(a.done, false);
 });
 
-test("math: a question the child ignores is asked twice more, then dropped", () => {
-  const m = new MathTrainer(file(), 5, () => 0);
-  m.afterCommand([2]); m.afterCommand([2]); // taught, asked
-  assert.equal(m.afterCommand([2]).line, "ask");
-  assert.equal(m.afterCommand([2]).line, "ask");
-  const s = m.afterCommand([2]);
-  assert.equal(s.line, "teach");
+test("math: a task waits for three right answers, wrong ones in between do not count", () => {
+  const m = new MathTrainer(file(), () => 0);
+  const tables = [2, 3, 4];
+  let f = m.start("построй большой замок", tables);
+  assert.ok(f);
+  assert.equal(m.expectsAnswer, true);
+  // right, wrong, right, wrong, right: done on the fifth answer
+  const plan = [true, false, true, false, true];
+  let last;
+  for (const ok of plan) {
+    last = m.answer(ok ? right(f) : "1", tables, 3, 10);
+    assert.equal(last.right, ok);
+    if (!last.done) {
+      assert.ok(last.next);
+      assert.notEqual(`${last.next.a}x${last.next.b}`, `${f.a}x${f.b}`, "the next question is another fact");
+      if (!ok) assert.notEqual(last.next.a, f.a, "after a wrong answer: another multiplier");
+      f = last.next;
+    }
+  }
+  assert.equal(last.done, true);
+  assert.equal(last.command, "построй большой замок");
+  assert.equal(last.quizRight, 3);
+  assert.equal(last.stars, 1);
+  assert.equal(m.expectsAnswer, false);
 });
 
-test("math: a fact answered wrong comes back before new ones, and progress survives a restart", () => {
-  const f = file();
-  const m = new MathTrainer(f, 5, () => 0);
-  m.afterCommand([2]); m.afterCommand([2]);
-  m.answer("5", [2]); // 2x2 wrong
-  m.afterCommand([2]);
-  m.answer("4", [2]); // 2x2 right now, box 1, due after 3 questions
-  const again = new MathTrainer(f, 5, () => 0);
-  assert.equal(again.stars, 1);
-  const p = again.progress([2]);
-  assert.equal(p.tables[0].total, 8);
-  assert.equal(p.tables[0].learned, 0);
+test("math: another task said during the quiz replaces the kept one; cancel forgets it", () => {
+  const m = new MathTrainer(file(), () => 0);
+  m.start("построй дом", [2]);
+  m.replaceCommand("построй ракету");
+  assert.equal(m.quiz.command, "построй ракету");
+  m.cancel();
+  assert.equal(m.expectsAnswer, false);
+  assert.equal(m.answer("4", [2], 3, 10), null);
 });
 
-test("math: the bonus comes every N stars", () => {
-  const m = new MathTrainer(file(), 2);
+test("math: the bonus comes every N right answers in all, a star every finished quiz, and progress survives a restart", () => {
+  const f0 = file();
+  const m = new MathTrainer(f0, () => 0);
   const bonuses = [];
-  m.afterCommand([5]);
-  for (let i = 0; i < 4; i++) {
-    m.afterCommand([5]);
-    const p = m.answer("0", [5]); // wrong on purpose? no: answer right below
-    bonuses.push(p.bonus);
+  for (let quiz = 0; quiz < 2; quiz++) {
+    let f = m.start("построй дом", [2, 3]);
+    for (let i = 0; i < 3; i++) {
+      const a = m.answer(right(f), [2, 3], 3, 4);
+      bonuses.push(a.bonus);
+      f = a.next;
+    }
   }
-  assert.deepEqual(bonuses, [false, false, false, false]);
-  const m2 = new MathTrainer(file(), 2);
-  const got = [];
-  m2.afterCommand([5]);
-  for (let i = 0; i < 4; i++) {
-    const asked = m2.afterCommand([5]);
-    got.push(m2.answer(String(asked.fact.a * asked.fact.b), [5]).bonus);
-  }
-  assert.deepEqual(got, [false, true, false, true]);
+  assert.deepEqual(bonuses, [false, false, false, true, false, false]);
+  const again = new MathTrainer(f0);
+  const p = again.progress([2, 3]);
+  assert.equal(p.stars, 2);
+  assert.equal(p.right, 6);
+  assert.equal(p.tables[0].total, 9); // x2..x10
+  assert.equal(again.expectsAnswer, false); // the quiz and the task are not kept over a restart
 });
 
-test("math: new facts are mixed across the tables, never the same fact twice in a row", () => {
+test("math: facts are mixed across the tables and come from 2..10", () => {
   let seed = 7;
   const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const m = new MathTrainer(file(), 5, rng);
-  const tables = [2, 3, 4, 5];
-  const taught = [];
+  const m = new MathTrainer(file(), rng);
+  const tables = [2, 3, 4];
+  const seen = new Set();
   let prev = "";
-  for (let i = 0; i < 12; i++) {
-    const t = m.afterCommand(tables); // teach
-    const q = m.afterCommand(tables); // ask
-    assert.equal(q.line, "ask");
-    const f = q.fact;
-    const k = `${f.a}x${f.b}`;
-    assert.notEqual(k, prev);
-    prev = k;
-    taught.push(f.a);
-    const a = m.answer(String(f.a * f.b), tables);
-    assert.equal(a.right, true);
-    if (a.next) { assert.notEqual(`${a.next.a}x${a.next.b}`, k); m.afterCommand(tables); m.answer(String(a.next.a * a.next.b), tables); }
-    void t;
+  for (let quiz = 0; quiz < 10; quiz++) {
+    let f = m.start("x y", tables);
+    for (;;) {
+      const k = `${f.a}x${f.b}`;
+      assert.notEqual(k, prev);
+      assert.ok(tables.includes(f.a) && f.b >= 2 && f.b <= 10);
+      prev = k;
+      seen.add(f.a);
+      const a = m.answer(right(f), tables, 3, 10);
+      if (a.done) break;
+      f = a.next;
+    }
   }
-  assert.ok(new Set(taught).size >= 3, `tables seen: ${[...new Set(taught)]}`);
+  assert.equal(seen.size, 3);
+});
+
+test("math: a file from the earlier mode still loads, its right answers counted from the facts", () => {
+  const f0 = file();
+  fs.writeFileSync(f0, JSON.stringify({ facts: { "2x3": { box: 1, due: 4, right: 2, wrong: 1 } }, asked: 3, stars: 2, pending: { a: 2, b: 4, phase: "asked", skipped: 0 } }));
+  const m = new MathTrainer(f0);
+  assert.equal(m.stars, 2);
+  assert.equal(m.progress([2]).right, 2);
+  assert.equal(m.expectsAnswer, false);
 });
