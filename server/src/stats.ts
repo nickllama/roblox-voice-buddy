@@ -16,20 +16,28 @@ export interface DayStats {
   tokensIn: number;
   tokensOut: number;
   costUsd: number;
+  /**
+   * Days recorded before 2026-12-25 carried a wrong cost (the session's running total added up again and again).
+   * Their cost was reset to 0 and marked unknown; the panel shows "—" for them.
+   */
+  costUnknown?: boolean;
   breaks: number;
   firstAt: number | null;
   lastAt: number | null;
 }
 
+/** 2: cost from tokens at list price (pricing.ts). Older files are migrated on load. */
+type CostVersion = { costV?: number };
+
 interface StatsFile {
-  days: Record<string, DayStats>;
+  days: Record<string, DayStats & CostVersion>;
 }
 
 /** The idle limit: a gap longer than this between two activities means the child was away, so it is not play time. */
 export const IDLE_LIMIT_MS = 10 * 60_000;
 
 function emptyDay(date: string): DayStats {
-  return { date, commands: 0, requests: 0, steps: 0, playMs: 0, tokensIn: 0, tokensOut: 0, costUsd: 0, breaks: 0, firstAt: null, lastAt: null };
+  return { date, commands: 0, requests: 0, steps: 0, playMs: 0, tokensIn: 0, tokensOut: 0, costUsd: 0, costV: 2, breaks: 0, firstAt: null, lastAt: null } as DayStats;
 }
 
 export function dayKey(at: number): string {
@@ -44,7 +52,7 @@ export function dayKey(at: number): string {
  * difference against the last snapshot is what gets added to the day.
  */
 export class DailyStats {
-  private days: Record<string, DayStats> = {};
+  private days: Record<string, DayStats & CostVersion> = {};
   private lastActivity: number | null = null;
   private seen = { requests: 0, turns: 0, tokensIn: 0, tokensOut: 0, costUsd: 0 };
 
@@ -56,6 +64,15 @@ export class DailyStats {
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, "utf8")) as StatsFile;
       if (raw && typeof raw.days === "object" && raw.days) this.days = raw.days;
+      let fixed = false;
+      for (const d of Object.values(this.days)) {
+        if (d.costV === 2) continue;
+        if (d.costUsd > 0) d.costUnknown = true;
+        d.costUsd = 0;
+        d.costV = 2;
+        fixed = true;
+      }
+      if (fixed) this.save();
     } catch {
       this.days = {};
     }

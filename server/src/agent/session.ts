@@ -1,3 +1,4 @@
+import { costUsd } from "../pricing.js";
 import { query, type McpSdkServerConfigWithInstance, type McpStdioServerConfig, type Options, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import fs from "node:fs";
 import path from "node:path";
@@ -342,7 +343,9 @@ export class RoboSession {
       outputTokens: u.output_tokens ?? 0,
       cacheReadTokens: u.cache_read_input_tokens ?? 0,
       cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
-      costUsd: m.total_cost_usd ?? 0,
+      // From the tokens at list price, not total_cost_usd: that is a running total for the session, and adding it up
+      // after every reply counted the same requests over and over (see pricing.ts).
+      costUsd: costUsd(this.modelName ?? Object.keys(m.modelUsage ?? {})[0], u, m.num_turns ?? 1),
       durationMs: m.duration_ms ?? 0,
       turns: m.num_turns ?? 0,
       contextWindow: Object.values(m.modelUsage ?? {})[0]?.contextWindow ?? null,
