@@ -45,6 +45,10 @@ if (-not $alive) {
   }
 }
 
+# A desktop link to the parent panel: the Robo window has no address bar, so the panel is opened in a normal browser.
+$panelLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "Robo parent panel.url"
+if (-not (Test-Path $panelLink)) { Set-Content $panelLink "[InternetShortcut]`r`nURL=http://localhost:$port/parent`r`n" -Encoding ASCII }
+
 # Edge window in app mode, separate profile, in the configured corner.
 $edge = "$env:ProgramFiles (x86)\Microsoft\Edge\Application\msedge.exe"
 if (-not (Test-Path $edge)) { $edge = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" }

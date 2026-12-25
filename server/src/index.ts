@@ -906,7 +906,8 @@ const server = http.createServer(async (req, res) => {
     });
     return;
   }
-  let file = url.pathname === "/" ? "/index.html" : url.pathname === "/parent" ? "/parent.html" : url.pathname;
+  // "/parent/" and "/parent.html" too: a browser or a typed address often adds the slash, and a blank 404 looked like "the panel does not open".
+  let file = url.pathname === "/" ? "/index.html" : /^\/parent(\/|\.html)?$/.test(url.pathname) ? "/parent.html" : url.pathname;
   file = path.normalize(file).replace(/^(\.\.[/\\])+/, "");
   const full = path.join(UI_DIR, file);
   if (!full.startsWith(UI_DIR) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) { res.writeHead(404); res.end(); return; }
