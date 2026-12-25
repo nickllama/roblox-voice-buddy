@@ -165,6 +165,8 @@ export class ClaudeLogin {
           if (this.lastCode) said = said.split(this.lastCode).join("").trim(); // a terminal echoes what was typed
           const err = /(OAuth error|Login failed|Error)\b/i.exec(said);
           if (err && err.index > 0) said = said.slice(err.index); // ...sometimes partly masked, so cut up to the error
+          // Only the echo of the code (asterisks on Windows, spinner frames): Claude has not answered yet.
+          if (!/[A-Za-z]{3}/.test(said.replace(/[*·✢✳✶✻✽]/g, ""))) return;
           if (!said || this.proc !== p) return;
           this.codeAt = this.out.length;
           // setup-token then waits for Enter to start over with a new link; a fresh start is clearer for the parent.
@@ -197,7 +199,20 @@ export class ClaudeLogin {
     this.codeAt = this.out.length;
     this.afterCode = "";
     this.lastCode = c;
-    this.proc.write(c + (this.mode === "token" ? "\r" : "\n")); // a terminal sends Enter as CR
+    const p = this.proc;
+    if (this.mode === "token") {
+      // In a terminal the CLI takes a chunk with the code and Enter together as a paste, and the Enter in it as a
+      // new line, so it sat waiting (seen on Windows, 2026-12-25). Type the code, then press Enter on its own,
+      // and press it once more if Claude has said nothing after a few seconds.
+      p.write(c);
+      setTimeout(() => { if (this.proc === p) p.write("\r"); }, 600);
+      setTimeout(() => {
+        const after = stripAnsi(this.afterCode).split(c).join("").replace(/[*·✢✳✶✻✽\s]/g, "").replace(/Pastecodehereifprompted>?/g, "");
+        if (this.proc === p && !/[A-Za-z]{3}/.test(after)) p.write("\r");
+      }, 5000);
+    } else {
+      p.write(c + "\n");
+    }
     this.emit({ stage: "checking" });
     return true;
   }

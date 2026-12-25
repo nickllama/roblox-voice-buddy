@@ -243,6 +243,7 @@ function checkClaudeAuth(): Promise<void> {
 const claudeLogin = new ClaudeLogin(() => claudeExe(cfg.claude.executable, ROOT), (e) => {
   broadcast({ type: "parent.claude.login", ...e }, true);
   if (e.stage === "failed") log("error", `Claude sign-in failed: ${e.message ?? ""}`);
+  if (e.stage === "link" && e.message) log("system", `Claude sign-in: Claude says ${e.message}`);
   if (e.stage === "done") void afterClaudeLogin();
 }, (token) => {
   // From "Get a one-year token": kept in config.json only, never logged.

@@ -21,7 +21,7 @@ function run(code) {
   });
 }
 
-test("setup-token in a hidden terminal: link, code, token kept out of events", { skip: process.platform === "win32" || !pty }, async () => {
+test("setup-token in a hidden terminal: link, code, token kept out of events", { timeout: 15000, skip: process.platform === "win32" || !pty }, async () => {
   const { events, token } = await run("good#code");
   assert.equal(token, ["sk", "ant", "oat01", "FAKEtokenFAKEtokenFAKEtokenFAKEtoken_-123"].join("-"));
   assert.equal(events.find((e) => e.stage === "link")?.url, "https://claude.com/cai/oauth/authorize?code=true&state=x");
@@ -29,7 +29,7 @@ test("setup-token in a hidden terminal: link, code, token kept out of events", {
   assert.ok(!JSON.stringify(events).includes("FAKEtokenFAKE"), "the token never goes to the panel");
 });
 
-test("setup-token: a wrong code ends with a clear message", { skip: process.platform === "win32" || !pty }, async () => {
+test("setup-token: a wrong code ends with a clear message", { timeout: 15000, skip: process.platform === "win32" || !pty }, async () => {
   const { events, token } = await run("bad");
   assert.equal(token, null);
   const last = events.at(-1);
