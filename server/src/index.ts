@@ -244,6 +244,11 @@ const claudeLogin = new ClaudeLogin(() => claudeExe(cfg.claude.executable, ROOT)
   broadcast({ type: "parent.claude.login", ...e }, true);
   if (e.stage === "failed") log("error", `Claude sign-in failed: ${e.message ?? ""}`);
   if (e.stage === "done") void afterClaudeLogin();
+}, (token) => {
+  // From "Get a one-year token": kept in config.json only, never logged.
+  cfg = saveConfigPatch({ claude: { oauthToken: token } });
+  log("parent", "one-year Claude token received from the panel and saved");
+  for (const c of clients) if (c.parent) c.ws.send(JSON.stringify({ type: "parent.config", config: redact(cfg) }));
 });
 async function afterClaudeLogin() {
   await checkClaudeAuth();
@@ -775,8 +780,8 @@ async function onParentCommand(c: Client, cmd: UiCommand) {
       break;
     }
     case "parent.claude.login.start":
-      log("parent", "Claude sign-in started from the panel");
-      claudeLogin.start();
+      log("parent", cmd.mode === "token" ? "one-year Claude token requested from the panel" : "Claude sign-in started from the panel");
+      void claudeLogin.start(cmd.mode === "token" ? "token" : "login");
       break;
     case "parent.claude.login.code":
       if (!claudeLogin.sendCode(cmd.code)) c.ws.send(JSON.stringify({ type: "parent.claude.login", stage: "failed", message: "No sign-in is running. Press Sign in to Claude first." } satisfies UiEvent));

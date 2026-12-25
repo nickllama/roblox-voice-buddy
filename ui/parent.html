@@ -34,7 +34,8 @@
       <div id="health" class="health"></div>
       <div class="row" id="claudeLoginBox">
         <button id="claudeLoginBtn">Sign in to Claude</button>
-        <small id="claudeLoginMsg">Use this when Health says Claude is not signed in. Works from your phone too.</small>
+        <button id="claudeTokenBtn" class="primary">Get a one-year token</button>
+        <small id="claudeLoginMsg">Use this when Health says Claude is not signed in. "Get a one-year token" signs in the same way but lasts about a year, so Robo stops asking. Works from your phone too.</small>
       </div>
       <div class="row" id="claudeLoginSteps" hidden>
         <span>1. <a id="claudeLoginLink" href="#" target="_blank" rel="noopener noreferrer">Open the Claude sign-in page</a>, sign in with your Claude account.</span>
@@ -46,7 +47,7 @@
         <label class="wide">Long-lived token <input id="claudeToken" type="password" autocomplete="off" spellcheck="false" placeholder="not set"></label>
         <button id="claudeTokenSave">Save token</button>
         <button id="claudeTokenRemove">Remove</button>
-        <small>Stops the repeated sign-ins: a token lasts about a year. Make it on any computer with Claude Code: run <code>claude setup-token</code> in a terminal, sign in, copy the token (starts with sk-ant-oat) and paste it here. It is kept only on this PC, in config.json.</small>
+        <small>Filled in by "Get a one-year token" above. You can also paste a token made elsewhere with <code>claude setup-token</code> (it starts with sk-ant-oat). It is kept only on this PC, in config.json.</small>
       </div>
       <div class="row">
         <button id="healthRefresh">Refresh</button>
@@ -213,6 +214,7 @@
     $("#upCheck").onclick = () => { $("#upState").textContent = "checking…"; ws.send({ type: "parent.update.check" }); };
     $("#upApply").onclick = () => { if (confirm("Update and restart Robo? The conversation continues after the restart.")) ws.send({ type: "parent.update.apply" }); };
     $("#claudeLoginBtn").onclick = () => ws.send({ type: "parent.claude.login.start" });
+    $("#claudeTokenBtn").onclick = () => ws.send({ type: "parent.claude.login.start", mode: "token" });
     $("#claudeLoginSend").onclick = () => { const code = $("#claudeLoginCode").value.trim(); if (code) ws.send({ type: "parent.claude.login.code", code }); };
     $("#claudeLoginCancel").onclick = () => ws.send({ type: "parent.claude.login.cancel" });
     $("#claudeTokenSave").onclick = () => { const token = $("#claudeToken").value.trim(); if (token) { ws.send({ type: "parent.claude.token", token }); $("#claudeToken").value = ""; } };
@@ -317,7 +319,7 @@
         starting: "Starting the sign-in on Robo's PC…",
         link: e.message ? `Claude says: ${e.message} Paste the code again.` : "Open the link, sign in, then paste the code here.",
         checking: "Checking the code…",
-        done: "Signed in. Robo restarts its conversation and can work again.",
+        done: e.mode === "token" ? "One-year token saved. Robo restarts its conversation and will not ask to sign in for about a year." : "Signed in. Robo restarts its conversation and can work again.",
         failed: "Sign-in failed: " + (e.message || "unknown error") + ". Press the button to try again, open the new link and paste the code from that page.",
         cancelled: "Sign-in cancelled.",
       }[e.stage] || "";
@@ -328,6 +330,7 @@
       const open = e.stage === "link" || e.stage === "checking";
       steps.hidden = !open;
       btn.disabled = e.stage === "starting" || open;
+      $("#claudeTokenBtn").disabled = btn.disabled;
       $("#claudeLoginSend").disabled = e.stage !== "link";
       if (e.stage === "link" && !e.message) $("#claudeLoginCode").value = "";
     }
@@ -416,7 +419,7 @@
       const hm = (at) => at ? new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
       const today = new Date(); today.setHours(0, 0, 0, 0);
       const label = (d) => { const [y, m, dd] = d.date.split("-").map(Number); const dt = new Date(y, m - 1, dd); const diff = Math.round((today - dt) / 86400000); return diff === 0 ? "today" : diff === 1 ? "yesterday" : dt.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }); };
-      const head = "<tr><th>Day</th><th>Play time</th><th>From</th><th>To</th><th>Commands</th><th>Requests</th><th>Steps</th><th>Tokens in</th><th>Tokens out</th><th title="What the tokens would cost on the API at list prices. Nothing is billed per token on a Claude subscription.">~$ (API price)</th><th>Breaks</th></tr>";
+      const head = "<tr><th>Day</th><th>Play time</th><th>From</th><th>To</th><th>Commands</th><th>Requests</th><th>Steps</th><th>Tokens in</th><th>Tokens out</th><th title='What the tokens would cost on the API at list prices. Nothing is billed per token on a Claude subscription.'>~$ (API price)</th><th>Breaks</th></tr>";
       const body = days.map((d) => `<tr><td>${esc(label(d))}</td><td>${dur(d.playMs)}</td><td>${hm(d.firstAt)}</td><td>${hm(d.lastAt)}</td><td>${d.commands}</td><td>${d.requests}</td><td>${d.steps}</td><td>${k(d.tokensIn)}</td><td>${k(d.tokensOut)}</td><td>${d.costUnknown && !d.costUsd ? "—" : d.costUsd.toFixed(2)}</td><td>${d.breaks}</td></tr>`).join("");
       const sum = days.reduce((a, d) => ({ playMs: a.playMs + d.playMs, commands: a.commands + d.commands, requests: a.requests + d.requests, steps: a.steps + d.steps, tokensIn: a.tokensIn + d.tokensIn, tokensOut: a.tokensOut + d.tokensOut, costUsd: a.costUsd + d.costUsd, breaks: a.breaks + d.breaks }), { playMs: 0, commands: 0, requests: 0, steps: 0, tokensIn: 0, tokensOut: 0, costUsd: 0, breaks: 0 });
       const total = days.length > 1 ? `<tr><th>${days.length} days</th><th>${dur(sum.playMs)}</th><th></th><th></th><th>${sum.commands}</th><th>${sum.requests}</th><th>${sum.steps}</th><th>${k(sum.tokensIn)}</th><th>${k(sum.tokensOut)}</th><th>${sum.costUsd.toFixed(2)}</th><th>${sum.breaks}</th></tr>` : "";

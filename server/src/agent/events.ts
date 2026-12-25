@@ -31,7 +31,7 @@ export type UiEvent =
   | { type: "parent.health"; health: Health }
   | { type: "parent.log"; entries: unknown[] }
   /** Claude sign-in from the panel: the link to open, then whether it worked. */
-  | { type: "parent.claude.login"; stage: "starting" | "link" | "checking" | "done" | "failed" | "cancelled"; url?: string; message?: string }
+  | { type: "parent.claude.login"; stage: "starting" | "link" | "checking" | "done" | "failed" | "cancelled"; url?: string; message?: string; mode?: "login" | "token" }
   /** Answer to parent.fish.voices.add: names that were added, IDs that were not found at Fish Audio. */
   | { type: "parent.fish.result"; added: string[]; failed: string[] };
 
@@ -139,7 +139,7 @@ export type UiCommand =
   | { type: "parent.fish.voices.add"; text: string }
   | { type: "parent.fish.voices.remove"; id: string }
   /** Claude sign-in from the panel instead of PowerShell: start it, send the code from claude.ai, or give up. */
-  | { type: "parent.claude.login.start" }
+  | { type: "parent.claude.login.start"; mode?: "login" | "token" }
   | { type: "parent.claude.login.code"; code: string }
   | { type: "parent.claude.login.cancel" }
   /** A long-lived token from `claude setup-token`; empty removes it. */
