@@ -845,6 +845,8 @@ async function doUpdate(force: boolean): Promise<void> {
   const st = getStatus();
   if (st.applying) return;
   if (!force && (session.isBusy || session.currentState === "listen")) { log("system", "update postponed: Robo is busy"); return; }
+  // A restart kills "claude auth login", and the code the parent then pastes is from a dead sign-in.
+  if (!force && claudeLogin.running) { log("system", "update postponed: a Claude sign-in is in progress"); return; }
   broadcast({ type: "parent.update", status: { ...st, applying: true } }, true);
   const changed = await applyUpdate();
   broadcast({ type: "parent.update", status: getStatus() }, true);

@@ -308,10 +308,12 @@
         link: e.message ? `Claude says: ${e.message} Paste the code again.` : "Open the link, sign in, then paste the code here.",
         checking: "Checking the code…",
         done: "Signed in. Robo restarts its conversation and can work again.",
-        failed: "Sign-in failed: " + (e.message || "unknown error") + ". Press the button to try again.",
+        failed: "Sign-in failed: " + (e.message || "unknown error") + ". Press the button to try again, open the new link and paste the code from that page.",
         cancelled: "Sign-in cancelled.",
       }[e.stage] || "";
       msg.textContent = text;
+      // A new link means a new sign-in: a code from the old link would be refused, so clear it.
+      if (e.url && $("#claudeLoginLink").href !== e.url) $("#claudeLoginCode").value = "";
       if (e.url) $("#claudeLoginLink").href = e.url;
       const open = e.stage === "link" || e.stage === "checking";
       steps.hidden = !open;

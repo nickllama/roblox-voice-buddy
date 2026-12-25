@@ -108,7 +108,8 @@ export class ClaudeLogin {
 
   /** The code the parent copied from the claude.ai page after signing in. */
   sendCode(code: string): boolean {
-    const c = code.trim();
+    // A code copied on a phone often carries spaces or line breaks inside; the real code has none.
+    const c = code.replace(/\s+/g, "").replace(/^["'`]+|["'`]+$/g, "");
     if (!this.proc?.stdin || !c) return false;
     this.codeAt = this.out.length;
     this.proc.stdin.write(c + "\n");
