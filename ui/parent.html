@@ -39,7 +39,7 @@
       </div>
       <div class="row" id="claudeLoginSteps" hidden>
         <span>1. <a id="claudeLoginLink" href="#" target="_blank" rel="noopener noreferrer">Open the Claude sign-in page</a>, sign in with your Claude account.</span>
-        <label class="wide">2. Paste the code the page shows <input id="claudeLoginCode" type="text" autocomplete="off" spellcheck="false"></label>
+        <label class="wide">2. Paste the one-time code the page shows (any letters, not sk-ant) <input id="claudeLoginCode" type="text" autocomplete="off" spellcheck="false"></label>
         <button id="claudeLoginSend" class="primary">Send code</button>
         <button id="claudeLoginCancel">Cancel</button>
       </div>
@@ -317,7 +317,10 @@
       const steps = $("#claudeLoginSteps"), msg = $("#claudeLoginMsg"), btn = $("#claudeLoginBtn");
       const text = {
         starting: "Starting the sign-in on Robo's PC…",
-        link: e.message ? `Claude says: ${e.message} Paste the code again.` : "Open the link, sign in, then paste the code here.",
+        link: e.message ? `Claude says: ${e.message} Paste the code again.`
+          : e.mode === "token"
+            ? "Getting the one-year token. 1: open the link and sign in. 2: the page shows a one-time code (it does NOT start with sk-ant, that is normal): paste it below and press Send code. Robo then gets the one-year token by itself."
+            : "Open the link, sign in, then paste the code here.",
         checking: "Checking the code…",
         done: e.mode === "token" ? "One-year token saved. Robo restarts its conversation and will not ask to sign in for about a year." : "Signed in. Robo restarts its conversation and can work again.",
         failed: "Sign-in failed: " + (e.message || "unknown error") + ". Press the button to try again, open the new link and paste the code from that page.",
