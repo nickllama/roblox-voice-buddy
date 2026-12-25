@@ -6,6 +6,7 @@
 <title>Robo: parent</title>
 <link rel="stylesheet" href="/styles.css">
 <style>
+  [hidden] { display: none !important; } /* .row sets display:flex, which beat the hidden attribute: the sign-in steps showed all the time */
   .health div { margin: 4px 0; }
   .health .ok::before { content: "✓ "; color: var(--ok); }
   .health .bad::before { content: "✗ "; color: var(--bad); }
@@ -40,6 +41,12 @@
         <label class="wide">2. Paste the code the page shows <input id="claudeLoginCode" type="text" autocomplete="off" spellcheck="false"></label>
         <button id="claudeLoginSend" class="primary">Send code</button>
         <button id="claudeLoginCancel">Cancel</button>
+      </div>
+      <div class="row">
+        <label class="wide">Long-lived token <input id="claudeToken" type="password" autocomplete="off" spellcheck="false" placeholder="not set"></label>
+        <button id="claudeTokenSave">Save token</button>
+        <button id="claudeTokenRemove">Remove</button>
+        <small>Stops the repeated sign-ins: a token lasts about a year. Make it on any computer with Claude Code: run <code>claude setup-token</code> in a terminal, sign in, copy the token (starts with sk-ant-oat) and paste it here. It is kept only on this PC, in config.json.</small>
       </div>
       <div class="row">
         <button id="healthRefresh">Refresh</button>
@@ -208,6 +215,8 @@
     $("#claudeLoginBtn").onclick = () => ws.send({ type: "parent.claude.login.start" });
     $("#claudeLoginSend").onclick = () => { const code = $("#claudeLoginCode").value.trim(); if (code) ws.send({ type: "parent.claude.login.code", code }); };
     $("#claudeLoginCancel").onclick = () => ws.send({ type: "parent.claude.login.cancel" });
+    $("#claudeTokenSave").onclick = () => { const token = $("#claudeToken").value.trim(); if (token) { ws.send({ type: "parent.claude.token", token }); $("#claudeToken").value = ""; } };
+    $("#claudeTokenRemove").onclick = () => { if (confirm("Remove the long-lived token? Robo goes back to the normal sign-in.")) ws.send({ type: "parent.claude.token", token: "" }); };
     $("#healthRefresh").onclick = () => { $("#health").textContent = "checking…"; ws.send({ type: "parent.health.get" }); };
     $("#testTts").onclick = () => ws.send({ type: "parent.test.tts" });
     $("#testStt").onclick = () => ws.send({ type: "parent.test.stt" });
@@ -263,6 +272,7 @@
           $("#elKey").placeholder = config.tts.elevenlabs.apiKey ? "saved" : "not set";
           $("#elVoice").value = config.tts.elevenlabs.voiceId || "";
           $("#fishKey").placeholder = config.tts.fish?.apiKey ? "saved" : "not set";
+          $("#claudeToken").placeholder = config.claude?.oauthToken ? "saved" : "not set";
           renderFishVoices(config.tts.fish?.voices ?? [], config.tts.fish?.referenceId || "", config.language);
           $("#askDelete").checked = config.policy.askBeforeDelete; $("#askGen").checked = config.policy.askBeforeGenerate; $("#playtest").checked = !!config.policy.playtest; $("#saveProgress").checked = !!config.policy.saveProgress;
           $("#maxMin").value = config.session.maxMinutes; $("#breakMin").value = config.session.breakMinutes ?? 15;
@@ -331,7 +341,7 @@
       else row("bad", `Claude: not signed in (${h.claude.method})`, "Press \"Sign in to Claude\" below and follow the two steps.");
       if (h.claudeError) {
         const e = h.claudeError;
-        const hint = e.kind === "login" ? "Claude is signed out on the child's PC. Press \"Sign in to Claude\" below and follow the two steps." : e.kind === "limit" ? "The Claude subscription limit is used up. Robo works again after the reset time shown below, or with a bigger plan." : "Check the model in Settings, then press New game.";
+        const hint = e.kind === "login" ? (h.claude?.method === "long-lived token" ? "Claude refused the long-lived token. Make a new one with claude setup-token and save it below, or press Remove to go back to the normal sign-in." : "Claude is signed out on the child's PC. Press \"Sign in to Claude\" below and follow the two steps.") : e.kind === "limit" ? "The Claude subscription limit is used up. Robo works again after the reset time shown below, or with a bigger plan." : "Check the model in Settings, then press New game.";
         row("bad", `Claude could not answer at ${t(e.at)}: ${e.text}`, hint);
       }
       if (h.studioLauncher === false) row("bad", "Roblox Studio: MCP launcher not found", "Install or update Roblox Studio, then start Robo again.");

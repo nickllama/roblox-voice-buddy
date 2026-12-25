@@ -141,7 +141,9 @@ export type UiCommand =
   /** Claude sign-in from the panel instead of PowerShell: start it, send the code from claude.ai, or give up. */
   | { type: "parent.claude.login.start" }
   | { type: "parent.claude.login.code"; code: string }
-  | { type: "parent.claude.login.cancel" };
+  | { type: "parent.claude.login.cancel" }
+  /** A long-lived token from `claude setup-token`; empty removes it. */
+  | { type: "parent.claude.token"; token: string };
 
 /** Cuts a text stream into sentences for speech. */
 export class SentenceSplitter {

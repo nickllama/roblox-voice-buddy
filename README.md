@@ -58,9 +58,12 @@ can paste again.
 
 The installer puts Claude Code at `%USERPROFILE%\.local\bin\claude.exe`, which is usually not on
 PATH, so call it by that path. A normal sign-in ends after a while ("Not logged in" in Health). For a
-one-year sign-in, run `& "$env:USERPROFILE\.local\bin\claude.exe" setup-token`, then
-`setx CLAUDE_CODE_OAUTH_TOKEN "<the token>"` and start Robo again from the shortcut. The token gives
-access to your Claude subscription: keep it on that PC only.
+one-year sign-in, run `claude setup-token` on any computer with Claude Code (on the child's PC:
+`& "$env:USERPROFILE\.local\bin\claude.exe" setup-token`), copy the token (it starts with
+`sk-ant-oat`) and paste it into **Long-lived token** under Health in the parent panel. Robo keeps it in
+`config\config.json` only, passes it to Claude as `CLAUDE_CODE_OAUTH_TOKEN` and restarts its
+conversation; Health then says "signed in (long-lived token)". **Remove** goes back to the normal
+sign-in. The token gives access to your Claude subscription: do not share it.
 
 ### Updates
 

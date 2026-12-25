@@ -9,7 +9,8 @@
     "executable": "%USERPROFILE%\\.local\\bin\\claude.exe",
     "workspace": "%LOCALAPPDATA%\\Robo\\workspace",
     "model": null,
-    "maxTurns": 40
+    "maxTurns": 40,
+    "oauthToken": ""
   },
 
   "roblox": {

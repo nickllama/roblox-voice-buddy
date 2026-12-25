@@ -93,6 +93,19 @@ export function buildSystemPrompt(cfg: Config, languageName: string): string {
   ].join("\n");
 }
 
+/** The environment for the claude CLI: the long-lived token from the panel, when there is one, wins over the stored sign-in. */
+export function claudeEnv(oauthToken: string | undefined): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "robo/0.1.0" };
+  const t = String(oauthToken ?? "").trim();
+  if (t) env.CLAUDE_CODE_OAUTH_TOKEN = t;
+  return env;
+}
+
+/** "Not logged in · Please run /login", "OAuth token has expired": a sign-in problem, not "max_tokens" or "prompt is too long". */
+export function isLoginError(text: string): boolean {
+  return /not logged in|\/login|unauthori[sz]ed|authenticat|credential|oauth|token (?:has )?expired|expired token|revoked|invalid api key|\b401\b/i.test(text);
+}
+
 /** "Сколько будет 6 умножить на 8?", "what is 6 times 8?", "6×8": a multiplication question in a reply. */
 export function claudeAskedMaths(text: string): boolean {
   return String(text ?? "").split(/(?<=[.!?])\s+/).some((s) => s.trim().endsWith("?") && /\d\s*[×x*]\s*\d|умнож|\btimes\b/i.test(s));
@@ -182,7 +195,7 @@ export class RoboSession {
     const opts: Options = {
       cwd: cfg.claude.workspace,
       pathToClaudeCodeExecutable: fs.existsSync(cfg.claude.executable) ? cfg.claude.executable : undefined,
-      env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "robo/0.1.0" },
+      env: claudeEnv(cfg.claude.oauthToken),
       settingSources: [],
       systemPrompt,
       tools: ["Read", "Write"],
@@ -433,7 +446,8 @@ export class RoboSession {
           // The turn ended on an API error and result holds its text: "Not logged in · Please run /login",
           // a usage limit, an unknown model. It is not an answer: nothing was built, nothing was said.
           const text = String(m.result ?? "").slice(0, 300);
-          const kind = /log ?in|auth|credential|token/i.test(text) ? "login" : /limit|quota|usage|credit|billing|exceeded/i.test(text) ? "limit" : "other";
+          // "token" alone also matched "max_tokens" and "prompt is too long: N tokens", and Robo asked for a new sign-in while signed in.
+          const kind = isLoginError(text) ? "login" : /limit|quota|usage|credit|billing|exceeded/i.test(text) ? "limit" : "other";
           this.turnError = { kind, text, at: Date.now() };
           log("error", `Claude could not answer (${kind}): ${text}`);
           if (!this.interrupted) this.speak(kind === "other" ? this.p.wentWrong : this.p.needRest);

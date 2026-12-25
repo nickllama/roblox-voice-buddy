@@ -22,6 +22,12 @@ export interface Config {
     workspace: string;
     model: string | null;
     maxTurns: number;
+    /**
+     * Optional long-lived token from `claude setup-token` (valid about a year), passed to Claude as
+     * CLAUDE_CODE_OAUTH_TOKEN. It takes precedence over the stored sign-in, which can expire and then asks
+     * for a new sign-in. Empty = use the stored sign-in. Kept only in the untracked config.json.
+     */
+    oauthToken: string;
   };
   roblox: { mcpBat: string; serverName: string };
   policy: {

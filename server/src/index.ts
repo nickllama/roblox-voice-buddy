@@ -12,6 +12,7 @@ import { HandsFree } from "./handsFree.js";
 import { isStopCommand } from "./stopCommand.js";
 import { Bedtime, localClock, parseHM, validTimeZone } from "./bedtime.js";
 import { ClaudeLogin, claudeExe } from "./claudeLogin.js";
+import { claudeEnv } from "./agent/session.js";
 import { type Fact, hasCommand, isDontKnow, lastNumber, MathTrainer, MAX_MISSES, parseTables } from "./math.js";
 import { startHotkey } from "./hotkey.js";
 import { minutes, phrases } from "./i18n.js";
@@ -223,10 +224,13 @@ function pushHealth() { broadcast({ type: "parent.health", health: healthSnapsho
 function checkClaudeAuth(): Promise<void> {
   const exe = claudeExe(cfg.claude.executable, ROOT);
   return new Promise((resolve) => {
-    execFile(exe, ["auth", "status"], { timeout: 15_000, windowsHide: true }, (err, stdout) => {
+    execFile(exe, ["auth", "status"], { timeout: 15_000, windowsHide: true, env: claudeEnv(cfg.claude.oauthToken) }, (err, stdout) => {
       try {
         const j = JSON.parse(String(stdout).replace(/^﻿/, "")) as { loggedIn?: boolean; authMethod?: string };
-        health.claude = { loggedIn: !!j.loggedIn, method: String(j.authMethod ?? "") };
+        health.claude = { loggedIn: !!j.loggedIn, method: j.authMethod === "oauth_token" ? "long-lived token" : String(j.authMethod ?? "") };
+        // Signed in again (PowerShell, the panel, a token): an old "signed out" from a failed reply must not keep asking for a sign-in.
+        // Not with the token: "auth status" says signed in for any token without checking it, so its refusal must stay visible.
+        if (j.loggedIn && j.authMethod !== "oauth_token" && session.lastError?.kind === "login") { session.clearError(); log("system", "Claude is signed in again: the old sign-in error is cleared"); }
       } catch {
         health.claude = { loggedIn: false, method: err ? `cannot run ${exe}` : "unknown" };
       }
@@ -780,6 +784,18 @@ async function onParentCommand(c: Client, cmd: UiCommand) {
     case "parent.claude.login.cancel":
       claudeLogin.cancel();
       break;
+    case "parent.claude.token": {
+      const token = cmd.token.replace(/\s+/g, "");
+      if (token && !/^sk-ant-oat\d*-/.test(token)) { c.ws.send(JSON.stringify({ type: "error", text: "That does not look like a token from claude setup-token (it starts with sk-ant-oat)." })); break; }
+      cfg = saveConfigPatch({ claude: { oauthToken: token } });
+      log("parent", token ? "long-lived Claude token saved" : "long-lived Claude token removed, back to the stored sign-in");
+      c.ws.send(JSON.stringify({ type: "parent.config", config: redact(cfg) }));
+      await checkClaudeAuth();
+      session.clearError();
+      if (!session.isBusy) await session.start(); // a fresh Claude process picks the token up
+      pushHealth();
+      break;
+    }
     case "parent.fish.voices.add": {
       const have = new Set((cfg.tts.fish.voices ?? []).map((v) => v.id));
       const ids = parseVoiceIds(cmd.text).filter((id) => !have.has(id));
@@ -877,6 +893,7 @@ function redact(c: Config): Config {
   if (copy.stt.deepgram.apiKey) copy.stt.deepgram.apiKey = "***";
   if (copy.tts.elevenlabs.apiKey) copy.tts.elevenlabs.apiKey = "***";
   if (copy.tts.fish.apiKey) copy.tts.fish.apiKey = "***";
+  if (copy.claude.oauthToken) copy.claude.oauthToken = "***";
   copy.parentPin = "***";
   return copy;
 }
@@ -954,6 +971,8 @@ server.listen(cfg.port, cfg.bindHost, async () => {
   scheduleUpdateChecks();
   void syncClock();
   setInterval(() => void syncClock(), 30 * 60_000);
+  // Recheck the sign-in now and then: Health shows the truth, and an old sign-in error clears once Claude is signed in again.
+  setInterval(() => { void checkClaudeAuth().then(pushHealth); }, 15 * 60_000);
   void checkClaudeAuth().then(() => { if (health.claude && !health.claude.loggedIn) log("error", `Claude is not signed in (${health.claude.method}). On this PC, in PowerShell: & "$env:USERPROFILE\\.local\\bin\\claude.exe" auth login`); });
   void refreshStudio();
   scheduleStudioProbe();
