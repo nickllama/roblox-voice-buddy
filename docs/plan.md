@@ -241,6 +241,14 @@ finished quiz, a surprise every `bonusAfterRight` (10) right answers. In hands-f
 often repeats Robo's question and looks like echo; it is taken when its last number is not one Robo
 said in its last quiz phrase.
 
+2026-12-25, after "Robo is silent and asks the table endlessly": one right answer per task by default;
+after 3 misses (wrong, "don't know", or a phrase without a number) Robo says the answer and starts the
+task anyway; no quiz when Robo's last reply ended with a question, since the child's next phrase then
+makes the same task clearer (quiz, task, Robo asks back, quiz again was the loop). Speech: a phrase from
+Fish/ElevenLabs that fails is said with the browser voice instead of nothing; the server voice request
+and its playback have time limits, and a streamed reply waits for another phrase at most 20 s, so one
+stuck phrase can no longer silence Robo for good.
+
 ### 6.3 Bedtime (2026-11-19, off by default)
 
 `server/src/bedtime.ts`: a warning at `warnAt`, good night at `at`, no work until `wakeAt`, by the

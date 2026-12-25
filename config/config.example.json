@@ -54,7 +54,7 @@
   "math": {
     "enabled": false,
     "tables": [2, 3, 4],
-    "perTask": 3,
+    "perTask": 1,
     "bonusAfterRight": 10
   },
 

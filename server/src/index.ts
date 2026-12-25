@@ -12,7 +12,7 @@ import { HandsFree } from "./handsFree.js";
 import { isStopCommand } from "./stopCommand.js";
 import { Bedtime, localClock, parseHM, validTimeZone } from "./bedtime.js";
 import { ClaudeLogin, claudeExe } from "./claudeLogin.js";
-import { type Fact, hasCommand, isDontKnow, lastNumber, MathTrainer, parseTables } from "./math.js";
+import { type Fact, hasCommand, isDontKnow, lastNumber, MathTrainer, MAX_MISSES, parseTables } from "./math.js";
 import { startHotkey } from "./hotkey.js";
 import { minutes, phrases } from "./i18n.js";
 import { log, recent } from "./log.js";
@@ -114,9 +114,9 @@ function pushHandsFree() { broadcast(handsFreeEvent()); pushHealth(); }
 // asks until the child has given perTask right answers, then starts it.
 const mathTables = () => parseTables(cfg.math.tables);
 const mathOn = () => !!cfg.math.enabled && mathTables().length > 0;
-const mathPerTask = () => Math.min(10, Math.max(1, Math.round(Number(cfg.math.perTask) || 3)));
+const mathPerTask = () => Math.min(10, Math.max(1, Math.round(Number(cfg.math.perTask) || 1)));
 const mathBonusAfter = () => Math.max(0, Math.round(Number(cfg.math.bonusAfterRight) || 0));
-type MathPhrase = "mathFirst" | "mathRightNext" | "mathWrongNext" | "mathAgain" | "mathDone";
+type MathPhrase = "mathFirst" | "mathRightNext" | "mathWrongNext" | "mathAgain" | "mathDone" | "mathGiveUp";
 function mathText(kind: MathPhrase, q: Fact | null, prev?: Fact): string {
   let t = P()[kind];
   if (q) t = t.replace("{a}", String(q.a)).replace("{b}", String(q.b));
@@ -493,6 +493,8 @@ async function onQuizPhrase(text: string) {
   const a = math.answer(text, mathTables(), mathPerTask(), mathBonusAfter());
   if (!a) {
     if (newTask) { math.replaceCommand(text); log("system", "multiplication: the child gave another task, kept instead of the first one"); }
+    const miss = math.noAnswer();
+    if (miss?.gaveUp) { log("system", "multiplication: no answer three times, starting the task anyway"); startAfterQuiz(mathText("mathGiveUp", null, miss.fact), miss.command, false); return; }
     sayMath(mathText("mathAgain", q.fact));
     broadcast({ type: "state", state: "idle" });
     return;
@@ -506,15 +508,20 @@ async function onQuizPhrase(text: string) {
     return;
   }
   const task = newTask ? text : a.command;
-  log("system", `multiplication: done, star ${a.stars}; starting the task: ${task}`);
-  sayMath(mathText("mathDone", null));
+  log("system", a.gaveUp ? `multiplication: ${MAX_MISSES} misses, starting the task anyway: ${task}` : `multiplication: done, star ${a.stars}; starting the task: ${task}`);
+  startAfterQuiz(a.gaveUp ? mathText("mathGiveUp", null, a.fact) : mathText("mathDone", null), task, a.bonus);
+}
+
+/** The quiz is over: say the closing line and hand the kept task to Claude. */
+function startAfterQuiz(line: string, task: string, bonus: boolean) {
+  sayMath(line);
   pushHealth();
   if (session.studio === false) {
     broadcast({ type: "speak", text: P().openStudio, id: -1 });
     broadcast({ type: "state", state: "idle" });
     return;
   }
-  if (!session.say(task, "child", true, a.bonus ? mathBonusNote() : "")) broadcast({ type: "speak", text: P().waitBuilding, id: -1 });
+  if (!session.say(task, "child", true, bonus ? mathBonusNote() : "")) broadcast({ type: "speak", text: P().waitBuilding, id: -1 });
 }
 
 // ---------- command handling ----------
@@ -557,7 +564,10 @@ async function onCommand(c: Client, cmd: UiCommand) {
         return;
       }
       // Multiplication first: Robo keeps the task and asks; the task starts after the quiz (onQuizPhrase).
-      if (mathOn() && !session.isBusy) {
+      // Not when Robo's last reply asked the child something: the phrase answers it, it is the same task
+      // made clearer, and a quiz there sent the child round in circles (2026-12-25).
+      if (mathOn() && session.lastReplyAsked) log("system", "multiplication: no quiz, the child answers Robo's question");
+      if (mathOn() && !session.isBusy && !session.lastReplyAsked) {
         const f = math.start(text, mathTables());
         if (f) {
           log("child", text);

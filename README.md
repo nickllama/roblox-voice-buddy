@@ -167,9 +167,10 @@ command that merely contains the word ("put a stop sign here") is not a stop.
 
 Off by default; turn it on in **Settings**. When the child gives Robo a task, Robo first says "First
 tell me the times table" and asks questions: the tables listed in Settings (2, 3, 4 to start) times 2
-to 10, mixed. Robo keeps the task and starts it after 3 right answers (set in Settings); wrong answers
-in between are fine, the child hears the right answer and gets another question. "I don't know" counts
-as wrong. Another task said instead of an answer replaces the kept one, and the question is repeated;
+to 10, mixed. Robo keeps the task and starts it after 1 right answer (set in Settings); a wrong answer
+hears the right one and gets another question. "I don't know" counts as wrong. After 3 wrong answers or
+phrases without an answer Robo says the answer and does the task anyway. When Robo has just asked the
+child something, the reply is part of the same task and gets no quiz. Another task said instead of an answer replaces the kept one, and the question is repeated;
 "Stop" ends the quiz and forgets the task. Each finished quiz earns a star, and every 10 right answers
 (set in Settings, 0 = none) Robo also builds a small surprise in the game. Robo checks the answers
 itself, so the questions cost no Claude requests. The child cannot switch the practice to other maths

@@ -36,7 +36,8 @@ const ws = connect(onEvent, (reconnected) => { if (reconnected) location.reload(
 // Streaming TTS: the server sends MP3 chunks while Claude is still talking.
 const stream = createStreamPlayer({
   audioEl: streamEl,
-  mayStart: () => !tts?.busy,
+  // Waits for a phrase the other voice is saying, but not for one stuck for 20 s: a reply must never stay silent.
+  mayStart: () => !tts?.busy || tts.busyMs > 20000,
   onEnd: () => { if (state === "speak" && !tts?.busy) setState(afterSpeech()); markTalkEnd(); syncEar(); },
 });
 

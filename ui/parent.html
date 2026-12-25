@@ -223,7 +223,7 @@
         policy: { askBeforeDelete: $("#askDelete").checked, askBeforeGenerate: $("#askGen").checked, playtest: $("#playtest").checked, saveProgress: $("#saveProgress").checked },
         session: { maxMinutes: Number($("#maxMin").value) || 0, breakMinutes: Number($("#breakMin").value) || 0 },
         bedtime: { enabled: $("#bedOn").checked, warnAt: $("#bedWarn").value.trim() || "19:45", at: $("#bedAt").value.trim() || "20:00", wakeAt: $("#bedWake").value.trim() || "07:00", timeZone: $("#bedTz").value.trim() },
-        math: { enabled: $("#mathOn").checked, tables: $("#mathTables").value.split(/[\s,;]+/).map(Number).filter((n) => n >= 2 && n <= 10), perTask: Math.min(10, Math.max(1, Number($("#mathPerTask").value) || 3)), bonusAfterRight: Math.max(0, Number($("#mathBonus").value) || 0) },
+        math: { enabled: $("#mathOn").checked, tables: $("#mathTables").value.split(/[\s,;]+/).map(Number).filter((n) => n >= 2 && n <= 10), perTask: Math.min(10, Math.max(1, Number($("#mathPerTask").value) || 1)), bonusAfterRight: Math.max(0, Number($("#mathBonus").value) || 0) },
         handsFree: { enabled: $("#hfOn").checked, sleepAfterMin: Math.max(0, Number($("#hfSleep").value) || 0), pauseMs: Math.round(Math.min(4, Math.max(0.6, Number($("#hfPause").value) || 1.5)) * 1000) },
         claude: { model: $("#model").value || null },
         window: { anchor: $("#winAnchor").value, width: Number($("#winW").value) || 340, height: Number($("#winH").value) || 460 },
@@ -267,7 +267,7 @@
           $("#askDelete").checked = config.policy.askBeforeDelete; $("#askGen").checked = config.policy.askBeforeGenerate; $("#playtest").checked = !!config.policy.playtest; $("#saveProgress").checked = !!config.policy.saveProgress;
           $("#maxMin").value = config.session.maxMinutes; $("#breakMin").value = config.session.breakMinutes ?? 15;
           $("#bedOn").checked = !!config.bedtime?.enabled; $("#bedWarn").value = config.bedtime?.warnAt ?? "19:45"; $("#bedAt").value = config.bedtime?.at ?? "20:00"; $("#bedWake").value = config.bedtime?.wakeAt ?? "07:00"; $("#bedTz").value = config.bedtime?.timeZone ?? "";
-          $("#mathOn").checked = !!config.math?.enabled; $("#mathTables").value = (config.math?.tables ?? [2, 3, 4]).join(", "); $("#mathPerTask").value = config.math?.perTask ?? 3; $("#mathBonus").value = config.math?.bonusAfterRight ?? 10;
+          $("#mathOn").checked = !!config.math?.enabled; $("#mathTables").value = (config.math?.tables ?? [2, 3, 4]).join(", "); $("#mathPerTask").value = config.math?.perTask ?? 1; $("#mathBonus").value = config.math?.bonusAfterRight ?? 10;
           $("#hfOn").checked = !!config.handsFree?.enabled; $("#hfSleep").value = config.handsFree?.sleepAfterMin ?? 2; $("#hfPause").value = ((config.handsFree?.pauseMs ?? 1500) / 1000).toFixed(1);
           $("#model").value = config.claude?.model || "";
           $("#winAnchor").value = config.window?.anchor || "bottom-left";

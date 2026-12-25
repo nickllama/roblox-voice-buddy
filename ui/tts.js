@@ -9,6 +9,7 @@
 export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd, onResult }) {
   const queue = [];
   let playing = false;
+  let playingSince = 0;
   let voice = null;
   const badVoices = new Set();
 
@@ -31,11 +32,19 @@ export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd,
     const item = queue.shift();
     if (!item) { onEnd?.(); return; }
     playing = true;
+    playingSince = performance.now();
     onStart?.(item);
     let result;
     try {
-      if (provider !== "edge") result = await playServer(item.text);
-      else {
+      if (provider !== "edge") {
+        result = await playServer(item.text);
+        // Fish/ElevenLabs failed (out of credits, offline, slow): say it with the browser voice instead of
+        // staying silent. On 2026-12-25 Robo went quiet and the quiz questions could not be heard at all.
+        if (!result.ok && "speechSynthesis" in window && (voice || pickVoice())) {
+          const fb = await playBrowser(item.text);
+          result = { ...result, error: `${result.error}; ${fb.ok ? `said with the browser voice ${voice?.name ?? ""}` : `browser voice failed too: ${fb.error}`}` };
+        }
+      } else {
         result = await playBrowser(item.text);
         if (!result.ok && voice) {
           // This voice is broken (neural voices need internet): skip it and try another one of the same language.
@@ -82,18 +91,34 @@ export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd,
     });
   }
 
+  /**
+   * The server's voice. Never waits forever: a request that hangs or audio that never ends would keep the queue
+   * busy, and the streamed reply waits for this queue (player.js mayStart), so Robo would go silent for good.
+   */
   async function playServer(text) {
     const t0 = performance.now();
-    const res = await fetch("/api/tts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
-    if (!res.ok) throw new Error("tts " + res.status);
+    let res;
+    try {
+      res = await fetch("/api/tts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }), signal: AbortSignal.timeout(15000) });
+    } catch (e) {
+      return { ok: false, voice: provider, ms: Math.round(performance.now() - t0), error: e?.name === "TimeoutError" ? "server-timeout" : String(e) };
+    }
+    if (!res.ok) return { ok: false, voice: provider, ms: Math.round(performance.now() - t0), error: "tts " + res.status };
     const url = URL.createObjectURL(await res.blob());
     let error = null;
     await new Promise((resolve) => {
+      let cap = setTimeout(() => { error = "audio-stuck"; resolve(); }, 30000);
+      audioEl.onloadedmetadata = () => {
+        if (!isFinite(audioEl.duration)) return;
+        clearTimeout(cap);
+        cap = setTimeout(() => { error = "audio-stuck"; resolve(); }, audioEl.duration * 1000 + 5000);
+      };
       audioEl.src = url;
-      audioEl.onended = resolve;
-      audioEl.onerror = () => { error = "audio-error"; resolve(); };
-      audioEl.play().catch((e) => { error = e?.name || "play-failed"; resolve(); });
+      audioEl.onended = () => { clearTimeout(cap); resolve(); };
+      audioEl.onerror = () => { clearTimeout(cap); error = "audio-error"; resolve(); };
+      audioEl.play().catch((e) => { clearTimeout(cap); error = e?.name || "play-failed"; resolve(); });
     });
+    if (error === "audio-stuck") { try { audioEl.pause(); } catch {} }
     URL.revokeObjectURL(url);
     return { ok: !error, voice: provider, ms: Math.round(performance.now() - t0), error };
   }
@@ -111,5 +136,7 @@ export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd,
     },
     get voiceName() { return voice?.name ?? "(system)"; },
     get busy() { return playing || queue.length > 0; },
+    /** Milliseconds the current phrase has been playing (0 when idle). */
+    get busyMs() { return playing ? performance.now() - playingSince : 0; },
   };
 }

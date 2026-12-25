@@ -41,6 +41,8 @@ export interface Phrases {
   mathWrongNext: string;
   mathAgain: string;
   mathDone: string;
+  /** Too many wrong answers or none: the right answer, and Robo starts the task anyway. */
+  mathGiveUp: string;
   /** Hands-free mode: the answer to the wake phrase, and to the stop phrase. */
   handsFreeHello: string;
   handsFreeBye: string;
@@ -79,6 +81,7 @@ const en: Phrases = {
   mathWrongNext: "Not quite. {pa} times {pb} is {pc}. And what is {a} times {b}?",
   mathAgain: "First answer me: what is {a} times {b}?",
   mathDone: "Right! Well done, here's a star. Stars: {stars}. Now I'm building!",
+  mathGiveUp: "{pa} times {pb} is {pc}. Okay, we'll practise later. Now I'm building!",
   handsFreeHello: "Hi! I'm listening.",
   handsFreeBye: "Bye! Call me when you need me.",
   objectWord: "object",
@@ -114,6 +117,7 @@ const ru: Phrases = {
   mathWrongNext: "Не совсем. {pa} умножить на {pb} будет {pc}. А сколько будет {a} умножить на {b}?",
   mathAgain: "Сначала ответь: сколько будет {a} умножить на {b}?",
   mathDone: "Правильно! Молодец, держи звезду. Звёзд у тебя: {stars}. Теперь строю!",
+  mathGiveUp: "{pa} умножить на {pb} будет {pc}. Ладно, потренируемся потом. Теперь строю!",
   handsFreeHello: "Привет! Я слушаю.",
   handsFreeBye: "Пока! Позови меня, когда понадоблюсь.",
   objectWord: "объект",

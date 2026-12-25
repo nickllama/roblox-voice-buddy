@@ -137,6 +137,9 @@ export class RoboSession {
   get model() { return this.modelName; }
   get usage() { return this.usageTotals; }
   get lastRateLimit() { return this.rateLimit; }
+  /** Robo's last reply ended with a question to the child: the next phrase answers it, it is not a new task. */
+  private replyAsked = false;
+  get lastReplyAsked(): boolean { return this.replyAsked; }
   /** The last turn did its job: a real answer, not an API error, not stopped. Things that follow a task (the maths line) wait for this. */
   get lastTurnOk() { return this.turnOk; }
   /** Why the last turn failed, for the parent's Health; null after a good turn. */
@@ -425,6 +428,7 @@ export class RoboSession {
         this.endTts(true);
         this.addUsage(m);
         this.turnOk = false;
+        this.replyAsked = false;
         if (m.subtype === "success" && m.is_error) {
           // The turn ended on an API error and result holds its text: "Not logged in · Please run /login",
           // a usage limit, an unknown model. It is not an answer: nothing was built, nothing was said.
@@ -436,6 +440,7 @@ export class RoboSession {
           this.emit({ type: "error", text: `Claude: ${text}` });
         } else if (m.subtype === "success") {
           log("robo", m.result);
+          this.replyAsked = /\?\s*$/.test(String(m.result ?? "").trim());
           // The quiz belongs to the server (math.ts). A multiplication question in Claude's own reply is
           // outside the parent's tables, so the parent sees it in the log (2026-12-08: "6 times 8" was heard).
           if (claudeAskedMaths(m.result)) log("error", "Claude asked a maths question itself, outside the multiplication settings");

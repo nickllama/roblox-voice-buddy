@@ -13,6 +13,7 @@ export function createStreamPlayer({ audioEl, onStart, onEnd, mayStart }) {
   let current = null;  // { seg, ms, sb, url }
   const idleWaiters = [];
   let lastActivity = 0; // when a chunk last arrived or a segment last ended (performance.now())
+  let retry = null; // a timer that tries again while mayStart says wait
 
   const find = (id) => segments.find((s) => s.id === id);
   const decode = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -27,7 +28,10 @@ export function createStreamPlayer({ audioEl, onStart, onEnd, mayStart }) {
     if (!segments.length) { fireIdle(); return; }
     const seg = segments[0];
     if (!seg.chunks.length) return;           // waiting for the first chunk
-    if (mayStart && !mayStart()) return;      // another phrase is playing; resume() starts this one
+    if (mayStart && !mayStart()) {            // another phrase is playing; resume() starts this one
+      if (!retry) retry = setTimeout(() => { retry = null; pump(); }, 1000); // and so does a check every second, in case it never ends
+      return;
+    }
     if (mse) startMse(seg); else if (seg.ended) startBlob(seg);
   }
 
@@ -110,6 +114,7 @@ export function createStreamPlayer({ audioEl, onStart, onEnd, mayStart }) {
       idleWaiters.push(once);
     },
     cancel() {
+      if (retry) { clearTimeout(retry); retry = null; }
       segments.length = 0;
       idleWaiters.length = 0;
       const c = current;

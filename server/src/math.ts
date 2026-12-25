@@ -6,7 +6,9 @@ import fs from "node:fs";
  * The child gives Robo a task. Instead of starting it, Robo says "First tell me the times table" and asks
  * a fact. Robo keeps the task and asks until the child has given `perTask` right answers (wrong ones in
  * between are fine and do not count). A wrong answer hears the right one and the next question is another
- * fact. After the last right answer Robo starts the task it kept. Each finished quiz is one star; every
+ * fact. After the last right answer Robo starts the task it kept. After MAX_MISSES wrong answers or
+ * phrases without an answer Robo gives up and starts the task anyway: on 2026-12-25 the quiz "never ended"
+ * (no sound, bad recognition) and the child could not build at all. Each finished quiz is one star; every
  * `bonusAfterRight` right answers in all, Robo also builds a small surprise in the game.
  *
  * The server does all of this itself, without Claude: the lines are fixed phrases and the answer is
@@ -40,7 +42,12 @@ export interface Quiz {
   right: number;
   /** The question Robo asked and waits for. */
   fact: Fact;
+  /** Wrong answers and phrases without an answer in this quiz. */
+  misses: number;
 }
+
+/** Wrong answers plus phrases without an answer after which the task starts anyway. */
+export const MAX_MISSES = 3;
 
 /** Questions to wait before asking a fact again, by its box. Box 4 means learned. */
 const INTERVALS = [1, 3, 6, 12, 25];
@@ -60,6 +67,8 @@ export interface QuizAnswer {
   quizRight: number;
   /** The quiz is done: start `command`. */
   done: boolean;
+  /** Done because of too many misses, not right answers: no star. */
+  gaveUp: boolean;
   command: string;
   /** The next question when the quiz goes on. */
   next: Fact | null;
@@ -96,7 +105,7 @@ export class MathTrainer {
   start(command: string, tables: number[]): Fact | null {
     const f = this.pick(tables);
     if (!f) return null;
-    this.q = { command, right: 0, fact: f };
+    this.q = { command, right: 0, fact: f, misses: 0 };
     this.asked(f);
     this.save();
     return f;
@@ -107,6 +116,16 @@ export class MathTrainer {
 
   /** Stop, bedtime, a break: forget the quiz and the task. */
   cancel() { this.q = null; }
+
+  /** A phrase that is not an answer. Returns the kept task when this was one miss too many (the quiz is over). */
+  noAnswer(): { gaveUp: boolean; command: string; fact: Fact } | null {
+    const q = this.q;
+    if (!q) return null;
+    q.misses += 1;
+    if (q.misses < MAX_MISSES) return { gaveUp: false, command: q.command, fact: q.fact };
+    this.q = null;
+    return { gaveUp: true, command: q.command, fact: q.fact };
+  }
 
   /**
    * The child's phrase while a quiz is open. null: no number in it, so it is not an answer.
@@ -123,14 +142,15 @@ export class MathTrainer {
     const right = given === fact.a * fact.b;
     this.s.asked += 1;
     if (right) { st.box = Math.min(4, st.box + 1); st.right += 1; this.s.right += 1; q.right += 1; }
-    else { st.box = 0; st.wrong += 1; }
+    else { st.box = 0; st.wrong += 1; q.misses += 1; }
     st.due = this.s.asked + INTERVALS[st.box];
     this.s.facts[key(fact)] = st;
     const bonus = right && bonusAfterRight > 0 && this.s.right % bonusAfterRight === 0;
-    const done = q.right >= Math.max(1, perTask);
+    const gaveUp = !right && q.misses >= MAX_MISSES;
+    const done = gaveUp || q.right >= Math.max(1, perTask);
     let next: Fact | null = null;
     if (done) {
-      this.s.stars += 1;
+      if (!gaveUp) this.s.stars += 1;
       this.q = null;
     } else {
       next = this.pick(tables, !right) ?? fact;
@@ -138,7 +158,7 @@ export class MathTrainer {
       this.asked(next);
     }
     this.save();
-    return { right, fact, given, quizRight: q.right, done, command: q.command, next, stars: this.s.stars, bonus };
+    return { right, fact, given, quizRight: q.right, done, gaveUp, command: q.command, next, stars: this.s.stars, bonus };
   }
 
   /**

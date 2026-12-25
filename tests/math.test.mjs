@@ -141,8 +141,8 @@ test("math: questions come in random order, not 2x2, 2x3, 2x4, and none repeats 
   let f = m.start("x y", tables);
   for (let i = 0; i < 60; i++) {
     asked.push(f);
-    const a = m.answer(i % 4 === 0 ? "1" : right(f), tables, 1000, 0); // one quiz that never ends, some wrong answers
-    f = a.next;
+    const a = m.answer(i % 4 === 0 ? "1" : right(f), tables, 1000, 0); // a long quiz with some wrong answers
+    f = a.done ? m.start("x y", tables) : a.next; // three misses end a quiz: start the next one
   }
   const keys = asked.map((x) => `${x.a}x${x.b}`);
   for (let i = 1; i < keys.length; i++) assert.ok(!keys.slice(Math.max(0, i - 4), i).includes(keys[i]), `repeat at ${i}: ${keys.slice(0, i + 1).join(" ")}`);
@@ -156,4 +156,32 @@ test("math: a multiplication question in Claude's own reply is noticed", async (
   assert.equal(claudeAskedMaths("What is 6 x 8?"), true);
   assert.equal(claudeAskedMaths("Готово! Замок стоит у спавна. Что строим дальше?"), false);
   assert.equal(claudeAskedMaths("Я умножил башни: теперь их шесть."), false);
+});
+
+test("math: after three misses the quiz gives up and the task starts anyway, without a star", () => {
+  const m = new MathTrainer(file(), () => 0);
+  m.start("построй дом", [2, 3]);
+  assert.equal(m.answer("1", [2, 3], 1, 10).done, false);
+  assert.equal(m.noAnswer().gaveUp, false); // "a что?" said instead of an answer
+  const a = m.answer("не знаю", [2, 3], 1, 10);
+  assert.equal(a.done, true);
+  assert.equal(a.gaveUp, true);
+  assert.equal(a.command, "построй дом");
+  assert.equal(a.stars, 0);
+  assert.equal(m.expectsAnswer, false);
+  m.start("построй ракету", [2, 3]);
+  m.noAnswer(); m.noAnswer();
+  const g = m.noAnswer();
+  assert.equal(g.gaveUp, true);
+  assert.equal(g.command, "построй ракету");
+  assert.equal(m.expectsAnswer, false);
+});
+
+test("math: one right answer is enough when perTask is 1", () => {
+  const m = new MathTrainer(file(), () => 0);
+  const f = m.start("построй дом", [2]);
+  const a = m.answer(right(f), [2], 1, 10);
+  assert.equal(a.done, true);
+  assert.equal(a.gaveUp, false);
+  assert.equal(a.stars, 1);
 });
