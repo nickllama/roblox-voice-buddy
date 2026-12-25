@@ -18,7 +18,13 @@ import path from "node:path";
 
 export type LoginMode = "login" | "token";
 /** The token setup-token prints. */
-const TOKEN_RE = /sk-ant-oat\d*-[A-Za-z0-9_-]{20,}/;
+/**
+ * The token setup-token prints, whole: real ones are ~108 characters, and the output comes in chunks (on
+ * Windows the token was cut mid-way and Claude refused the saved half with 401, 2026-12-25). So it counts only
+ * when long and followed by something that is not part of it, and is taken once the output has been quiet.
+ */
+const TOKEN_RE = /sk-ant-oat\d*-[A-Za-z0-9_-]{60,}(?=[^A-Za-z0-9_-])/;
+const TOKEN_QUIET_MS = 1500;
 const hideToken = (s: string) => s.replace(/sk-ant-oat\d*-[A-Za-z0-9_-]+/g, "[token]");
 
 /** What both ways of running the CLI (a pipe or a hidden terminal) give us. */
@@ -65,6 +71,7 @@ export class ClaudeLogin {
   private lastCode = "";
   /** Output since the last code: the token is looked for there only (cols 2000 keeps it on one line). */
   private afterCode = "";
+  private tokenTimer: ReturnType<typeof setTimeout> | null = null;
   private out = "";
   private urlSent = false;
   private url = "";
@@ -148,12 +155,10 @@ export class ClaudeLogin {
       this.out = (this.out + stripAnsi(d)).slice(-8000);
       const url = this.urlSent ? null : findLoginUrl(this.raw);
       if (url) { this.urlSent = true; this.url = url; this.emit({ stage: "link", url }); }
-      const token = mode === "token" && this.codeAt >= 0 ? TOKEN_RE.exec(stripAnsi(this.afterCode)) : null;
-      if (token) {
-        this.finish();
-        try { p.kill(); } catch {}
-        this.onToken(token[0]);
-        this.emit({ stage: "done" });
+      if (mode === "token" && this.codeAt >= 0 && TOKEN_RE.test(stripAnsi(this.afterCode))) {
+        if (this.replyTimer) clearTimeout(this.replyTimer);
+        if (this.tokenTimer) clearTimeout(this.tokenTimer);
+        this.tokenTimer = setTimeout(() => { if (this.proc === p) this.takeToken(p); }, TOKEN_QUIET_MS);
         return;
       }
       // A wrong code: the CLI says what is wrong ("That doesn't look like the full code…") and waits for
@@ -183,6 +188,7 @@ export class ClaudeLogin {
     onError((e) => { if (this.proc === p) { this.finish(); this.emit({ stage: "failed", message: `cannot run ${exe}: ${e.message}` }); } });
     onExit((code) => {
       if (this.proc !== p) return;
+      if (mode === "token" && this.takeToken(p)) return;
       this.finish();
       // setup-token that ends without printing a token has not given us anything, whatever its exit code.
       if (code === 0 && mode === "login") this.emit({ stage: "done" });
@@ -217,6 +223,17 @@ export class ClaudeLogin {
     return true;
   }
 
+  /** Saves the token if the output after the code holds a whole one. */
+  private takeToken(p: Proc): boolean {
+    const m = TOKEN_RE.exec(stripAnsi(this.afterCode) + "\n");
+    if (!m) return false;
+    this.finish();
+    try { p.kill(); } catch {}
+    this.onToken(m[0]);
+    this.emit({ stage: "done" });
+    return true;
+  }
+
   cancel(silent = false) {
     const p = this.proc;
     if (!p) return;
@@ -230,6 +247,8 @@ export class ClaudeLogin {
     this.codeAt = -1;
     if (this.timer) clearTimeout(this.timer);
     if (this.replyTimer) clearTimeout(this.replyTimer);
+    if (this.tokenTimer) clearTimeout(this.tokenTimer);
+    this.tokenTimer = null;
     this.timer = null;
     this.replyTimer = null;
   }

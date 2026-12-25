@@ -23,7 +23,7 @@ function run(code) {
 
 test("setup-token in a hidden terminal: link, code, token kept out of events", { timeout: 15000, skip: process.platform === "win32" || !pty }, async () => {
   const { events, token } = await run("good#code");
-  assert.equal(token, ["sk", "ant", "oat01", "FAKEtokenFAKEtokenFAKEtokenFAKEtoken_-123"].join("-"));
+  assert.equal(token, ["sk", "ant", "oat01", "FAKEtokenFAKEtokenFAKEtokenFAKEtoken_-123FAKEtokenFAKEtokenFAKEtokenFAKEtoken_-456"].join("-"));
   assert.equal(events.find((e) => e.stage === "link")?.url, "https://claude.com/cai/oauth/authorize?code=true&state=x");
   assert.equal(events.at(-1).stage, "done");
   assert.ok(!JSON.stringify(events).includes("FAKEtokenFAKE"), "the token never goes to the panel");

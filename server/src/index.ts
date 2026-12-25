@@ -792,6 +792,7 @@ async function onParentCommand(c: Client, cmd: UiCommand) {
       break;
     case "parent.claude.token": {
       const token = cmd.token.replace(/\s+/g, "");
+      if (token && /^sk-ant-oat\d*-/.test(token) && token.length < 80) { c.ws.send(JSON.stringify({ type: "error", text: "That token looks cut off: a whole one is about 100 characters. Copy all of it." })); break; }
       if (token && !/^sk-ant-oat\d*-/.test(token)) { c.ws.send(JSON.stringify({ type: "error", text: "That does not look like a token from claude setup-token (it starts with sk-ant-oat)." })); break; }
       cfg = saveConfigPatch({ claude: { oauthToken: token } });
       log("parent", token ? "long-lived Claude token saved" : "long-lived Claude token removed, back to the stored sign-in");
