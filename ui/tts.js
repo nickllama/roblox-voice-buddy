@@ -17,11 +17,39 @@ export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd,
     const voices = speechSynthesis.getVoices().filter((v) => v && v.name && v.lang && !badVoices.has(v.name));
     const prefix = lang.slice(0, 2).toLowerCase();
     // Voices of the child's language first; among them the one matching voiceMatch (Edge neural voices by default).
+    // Once a voice has failed, the ones built into Windows come first: they need no internet.
     const ours = voices.filter((v) => v.lang.toLowerCase().startsWith(prefix));
     const re = new RegExp(voiceMatch || ".", "i");
-    voice = ours.find((v) => re.test(v.name)) || ours[0] || null;
+    voice = (badVoices.size ? ours.find((v) => v.localService) : null) || ours.find((v) => re.test(v.name)) || ours[0] || null;
     return voice;
   }
+
+  /**
+   * Says the text with a browser voice, and when one fails tries the next of the same language (local ones
+   * first), then the system default. On 2026-12-26 Fish answered 500 and the one browser voice tried failed
+   * too ("synthesis-failed", an online voice), so the quiz question only showed as text.
+   */
+  async function sayBrowser(text) {
+    const errors = [];
+    for (let i = 0; i < 6; i++) {
+      if (!voice && i > 0) break;
+      const r = await playBrowser(text);
+      if (r.ok) return { ...r, error: errors.length ? `${errors.join("; ")}; said with ${r.voice}` : null };
+      errors.push(`${r.voice}: ${r.error}`);
+      if (!voice) break; // the system default failed: nothing left
+      badVoices.add(voice.name);
+      if (!pickVoice()) {
+        voice = null; // last try: no voice set, the browser picks one for the language
+        const d = await playBrowser(text);
+        if (d.ok) return { ...d, error: `${errors.join("; ")}; said with the system voice` };
+        errors.push(`system voice: ${d.error}`);
+        break;
+      }
+    }
+    return { ok: false, voice: voice?.name ?? "(system)", ms: 0, error: errors.join("; ") };
+  }
+  /** After two server-voice failures in a row the browser voice speaks straight away for 3 minutes, instead of every phrase waiting for the server first. */
+  let serverFails = 0, serverSkipUntil = 0;
   if ("speechSynthesis" in window) {
     pickVoice();
     speechSynthesis.addEventListener("voiceschanged", pickVoice);
@@ -36,25 +64,22 @@ export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd,
     onStart?.(item);
     let result;
     try {
-      if (provider !== "edge") {
+      if (provider !== "edge" && performance.now() >= serverSkipUntil) {
         result = await playServer(item.text);
+        if (result.ok) serverFails = 0;
+        else if (++serverFails >= 2) serverSkipUntil = performance.now() + 3 * 60_000;
         // Fish/ElevenLabs failed (out of credits, offline, slow): say it with the browser voice instead of
         // staying silent. On 2026-12-25 Robo went quiet and the quiz questions could not be heard at all.
-        if (!result.ok && "speechSynthesis" in window && (voice || pickVoice())) {
-          const fb = await playBrowser(item.text);
-          result = { ...result, error: `${result.error}; ${fb.ok ? `said with the browser voice ${voice?.name ?? ""}` : `browser voice failed too: ${fb.error}`}` };
+        if (!result.ok && "speechSynthesis" in window) {
+          const fb = await sayBrowser(item.text);
+          result = { ...result, ok: false, error: `${result.error}; ${fb.ok ? `said with the browser voice ${fb.voice}${fb.error ? ` (${fb.error})` : ""}` : `browser voice failed too: ${fb.error}`}` };
+          result.spoken = fb.ok;
         }
+      } else if (provider !== "edge") {
+        const fb = await sayBrowser(item.text);
+        result = { ok: false, spoken: fb.ok, voice: fb.voice, ms: fb.ms, error: `${provider} skipped for a few minutes after failing twice; ${fb.ok ? `said with the browser voice ${fb.voice}` : `browser voice failed too: ${fb.error}`}` };
       } else {
-        result = await playBrowser(item.text);
-        if (!result.ok && voice) {
-          // This voice is broken (neural voices need internet): skip it and try another one of the same language.
-          badVoices.add(voice.name);
-          const failed = voice.name;
-          if (pickVoice()) {
-            const retry = await playBrowser(item.text);
-            result = { ...retry, error: retry.ok ? `${failed}: ${result.error}; switched to ${voice.name}` : `${failed}: ${result.error}; ${voice.name}: ${retry.error}` };
-          }
-        }
+        result = await sayBrowser(item.text);
       }
     } catch (e) {
       console.warn("tts", e);
@@ -103,7 +128,10 @@ export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd,
     } catch (e) {
       return { ok: false, voice: provider, ms: Math.round(performance.now() - t0), error: e?.name === "TimeoutError" ? "server-timeout" : String(e) };
     }
-    if (!res.ok) return { ok: false, voice: provider, ms: Math.round(performance.now() - t0), error: "tts " + res.status };
+    if (!res.ok) {
+      const why = (await res.text().catch(() => "")).replace(/^Error:\s*/, "").slice(0, 160);
+      return { ok: false, voice: provider, ms: Math.round(performance.now() - t0), error: `tts ${res.status}${why ? ` (${why})` : ""}` };
+    }
     const url = URL.createObjectURL(await res.blob());
     let error = null;
     await new Promise((resolve) => {
