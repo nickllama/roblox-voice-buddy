@@ -94,11 +94,23 @@ export function buildSystemPrompt(cfg: Config, languageName: string): string {
   ].join("\n");
 }
 
+/**
+ * A long-lived token Claude answered 401 to. It is left out from then on, so the stored normal sign-in
+ * works instead of every request failing: on 2026-12-26 a token cut short by the Windows terminal was
+ * saved and Robo only said "I need a rest". A newly saved token is a different string and is used again.
+ */
+let refusedToken = "";
+export function tokenRefused(oauthToken: string | undefined): boolean {
+  const t = String(oauthToken ?? "").trim();
+  return !!t && t === refusedToken;
+}
+export function forgetRefusedToken(): void { refusedToken = ""; }
+
 /** The environment for the claude CLI: the long-lived token from the panel, when there is one, wins over the stored sign-in. */
 export function claudeEnv(oauthToken: string | undefined): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "robo/0.1.0" };
   const t = String(oauthToken ?? "").trim();
-  if (t) env.CLAUDE_CODE_OAUTH_TOKEN = t;
+  if (t && t !== refusedToken) env.CLAUDE_CODE_OAUTH_TOKEN = t;
   return env;
 }
 
@@ -250,9 +262,13 @@ export class RoboSession {
    * An utterance from the child or the parent. quiet: do not say "let me think" while waiting (hands-free mode).
    * note: an instruction from the server added to the message (the multiplication bonus); text may then be empty.
    */
+  /** The last request, to send again once after a refused long-lived token. */
+  private lastSay: { text: string; from: "child" | "parent"; quiet: boolean; note: string } | null = null;
+
   say(text: string, from: "child" | "parent" = "child", quiet = false, note = ""): boolean {
     if (!this.input || !this.q) { this.emit({ type: "error", text: "Robo is not running" }); return false; }
     if (this.busy) return false;
+    this.lastSay = { text, from, quiet, note };
     if (text) log(from, text);
     if (note) log("system", `note to Robo: ${note}`);
     this.busy = true;
@@ -453,6 +469,18 @@ export class RoboSession {
           const kind = isLoginError(text) ? "login" : /limit|quota|usage|credit|billing|exceeded/i.test(text) ? "limit" : "other";
           this.turnError = { kind, text, at: Date.now() };
           log("error", `Claude could not answer (${kind}): ${text}`);
+          const token = String(this.getCfg().claude.oauthToken ?? "").trim();
+          if (kind === "login" && token && token !== refusedToken && !this.interrupted) {
+            // The long-lived token was refused: leave it out, start again with the normal sign-in and ask once more.
+            refusedToken = token;
+            log("error", `Claude refused the long-lived token (${token.length} characters${token.length < 100 ? ", looks cut off: a whole one is about 108" : ""}); Robo goes back to the normal sign-in and asks again. Make a new token in the panel.`);
+            const again = this.lastSay;
+            setTimeout(() => {
+              void this.start().then(() => { if (again && !this.busy) this.say(again.text, again.from, true, again.note); });
+            }, 0);
+            this.emit({ type: "error", text: `Claude: ${text}` });
+            break;
+          }
           if (!this.interrupted) this.speak(kind === "other" ? this.p.wentWrong : this.p.needRest);
           this.emit({ type: "error", text: `Claude: ${text}` });
         } else if (m.subtype === "success") {

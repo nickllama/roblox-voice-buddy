@@ -12,7 +12,7 @@ import { HandsFree } from "./handsFree.js";
 import { isStopCommand } from "./stopCommand.js";
 import { Bedtime, localClock, parseHM, validTimeZone } from "./bedtime.js";
 import { ClaudeLogin, claudeExe } from "./claudeLogin.js";
-import { claudeEnv } from "./agent/session.js";
+import { claudeEnv, tokenRefused } from "./agent/session.js";
 import { type Fact, hasCommand, isDontKnow, lastNumber, MathTrainer, MAX_MISSES, parseTables } from "./math.js";
 import { startHotkey } from "./hotkey.js";
 import { minutes, phrases } from "./i18n.js";
@@ -135,6 +135,8 @@ const mathBonusNote = () => `The child has just reached another ${mathBonusAfter
 const session = new RoboSession(getCfg, (e) => {
   if (e.type === "notice") log("robo", e.text);
   broadcast(e);
+  // A refused long-lived token is left out from now on (session.ts): Health shows which sign-in is really used.
+  if (e.type === "error" && tokenRefused(cfg.claude.oauthToken)) void checkClaudeAuth().then(pushHealth);
   if (e.type === "state" && e.state === "idle") bedtimeTick(); // the reply is done: good night now if it is bedtime
   if (e.type === "state" && e.state === "idle") hf.touch(); // the quiet-time countdown starts when Robo finishes, not when the child asked
   if (e.type === "state" && e.state === "idle") stats.syncUsage(session.usage); // a request finished: add it to today's counters
@@ -227,7 +229,7 @@ function checkClaudeAuth(): Promise<void> {
     execFile(exe, ["auth", "status"], { timeout: 15_000, windowsHide: true, env: claudeEnv(cfg.claude.oauthToken) }, (err, stdout) => {
       try {
         const j = JSON.parse(String(stdout).replace(/^﻿/, "")) as { loggedIn?: boolean; authMethod?: string };
-        health.claude = { loggedIn: !!j.loggedIn, method: j.authMethod === "oauth_token" ? "long-lived token" : String(j.authMethod ?? "") };
+        health.claude = { loggedIn: !!j.loggedIn, method: (j.authMethod === "oauth_token" ? "long-lived token" : String(j.authMethod ?? "")) + (tokenRefused(cfg.claude.oauthToken) ? "; the saved long-lived token was refused, make a new one" : "") };
         // Signed in again (PowerShell, the panel, a token): an old "signed out" from a failed reply must not keep asking for a sign-in.
         // Not with the token: "auth status" says signed in for any token without checking it, so its refusal must stay visible.
         if (j.loggedIn && j.authMethod !== "oauth_token" && session.lastError?.kind === "login") { session.clearError(); log("system", "Claude is signed in again: the old sign-in error is cleared"); }
@@ -248,7 +250,8 @@ const claudeLogin = new ClaudeLogin(() => claudeExe(cfg.claude.executable, ROOT)
 }, (token) => {
   // From "Get a one-year token": kept in config.json only, never logged.
   cfg = saveConfigPatch({ claude: { oauthToken: token } });
-  log("parent", "one-year Claude token received from the panel and saved");
+  // The length shows whether it arrived whole (about 108 characters); the token itself never goes to the log.
+  log("parent", `one-year Claude token received from the panel and saved (${token.length} characters)`);
   for (const c of clients) if (c.parent) c.ws.send(JSON.stringify({ type: "parent.config", config: redact(cfg) }));
 });
 async function afterClaudeLogin() {
@@ -806,7 +809,7 @@ async function onParentCommand(c: Client, cmd: UiCommand) {
       if (token && /^sk-ant-oat\d*-/.test(token) && token.length < 80) { c.ws.send(JSON.stringify({ type: "error", text: "That token looks cut off: a whole one is about 100 characters. Copy all of it." })); break; }
       if (token && !/^sk-ant-oat\d*-/.test(token)) { c.ws.send(JSON.stringify({ type: "error", text: "That does not look like a token from claude setup-token (it starts with sk-ant-oat)." })); break; }
       cfg = saveConfigPatch({ claude: { oauthToken: token } });
-      log("parent", token ? "long-lived Claude token saved" : "long-lived Claude token removed, back to the stored sign-in");
+      log("parent", token ? `long-lived Claude token saved (${token.length} characters)` : "long-lived Claude token removed, back to the stored sign-in");
       c.ws.send(JSON.stringify({ type: "parent.config", config: redact(cfg) }));
       await checkClaudeAuth();
       session.clearError();
