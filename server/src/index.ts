@@ -659,10 +659,11 @@ async function onCommand(c: Client, cmd: UiCommand) {
       if (handsFree) {
         // A phrase from the open microphone is recognized whole at audio.stop (see deepgram.ts for why not as a stream).
       } else if (cfg.stt.deepgram.apiKey) {
+        // Raw PCM from the page (audio/l16 with a rate) since 2026-12-26; webm/opus from MediaRecorder as the page's fallback.
         stt.stream = new DeepgramStream(cfg.stt.deepgram, lang(), {
           onCaption: (text) => { if (text) broadcast({ type: "caption", text }); },
           onError: (e) => log("error", `Deepgram stream: ${e.message}; recognizing the whole recording instead`),
-        });
+        }, undefined, cmd.mime === "audio/l16" ? rate : undefined);
       } else {
         log("error", "Deepgram is selected but config.json has no key");
       }
@@ -686,18 +687,28 @@ async function onCommand(c: Client, cmd: UiCommand) {
         } else if (stt.chunks.length && (stt.stream?.failed || (!text && stt.stream?.audioSeconds === 0))) {
           // The stream broke, or Deepgram took the stream but heard 0 seconds of it: try the whole recording once more.
           // If the audio itself is broken this fails with Deepgram's own reason, which goes to Health.
-          text = await transcribe(cfg.stt.deepgram, Buffer.concat(stt.chunks), stt.mime, lang());
+          text = stt.mime === "audio/l16" && stt.rate
+            ? await transcribe(cfg.stt.deepgram, pcmToWav(Buffer.concat(stt.chunks), stt.rate), "audio/wav", lang())
+            : await transcribe(cfg.stt.deepgram, Buffer.concat(stt.chunks), stt.mime, lang());
         }
       } catch (e) {
         log("error", `Deepgram: ${String(e)}`);
-        health.sttError = { code: "deepgram", hint: `Deepgram failed: ${String((e as Error).message ?? e).slice(0, 160)}. Check the key in the panel below.`, at: Date.now() };
+        const msg = String((e as Error).message ?? e);
+        // "corrupt or unsupported data" is what Deepgram says to a recording with no sound in it (checked 2026-12-26
+        // with an empty file, a header-only webm and a webm without its header): the key is fine, the audio is not.
+        const hint = /corrupt or unsupported/i.test(msg)
+          ? `Deepgram got a recording it could not read (${stt.bytes} bytes${stt.mime === "audio/l16" && stt.rate ? `, ${(stt.bytes / 2 / stt.rate).toFixed(1)} s of sound` : `, ${stt.mime}`}): the sound from the microphone did not arrive whole. The key is fine. Robo takes the microphone again on the next press; if it repeats, close the Robo window and start it from the desktop shortcut.`
+          : /\b40[13]\b/.test(msg) ? `Deepgram refused the key: ${msg.slice(0, 160)}. Check the key in the panel below.`
+          : `Deepgram failed: ${msg.slice(0, 160)}. Check the internet connection on the child's PC.`;
+        health.sttError = { code: "deepgram", hint, at: Date.now() };
+        if (/corrupt or unsupported/i.test(msg)) c.ws.send(JSON.stringify({ type: "mic.renew" }));
         pushHealth();
       }
       // Hands-free phrases are not logged here: most of them are room talk that is not meant for Robo.
       if (stt.handsFree) { await onHeard(c, text, !!cmd.duringSpeech); break; }
       const seconds = ((Date.now() - stt.startedAt) / 1000).toFixed(1);
       const level = typeof cmd.level === "number" ? cmd.level : undefined;
-      log("system", `recording: ${seconds}s, ${stt.bytes} bytes${level !== undefined ? `, mic peak ${level.toFixed(2)}` : ""}${stt.stream?.audioSeconds != null ? `, Deepgram received ${stt.stream.audioSeconds.toFixed(1)}s` : ""}, text: "${text}"`);
+      log("system", `recording: ${seconds}s, ${stt.bytes} bytes${stt.mime === "audio/l16" && stt.rate ? ` (${(stt.bytes / 2 / stt.rate).toFixed(1)} s of sound)` : ` (${stt.mime})`}${level !== undefined ? `, mic peak ${level.toFixed(2)}` : ""}${stt.stream?.audioSeconds != null ? `, Deepgram received ${stt.stream.audioSeconds.toFixed(1)}s` : ""}, text: "${text}"`);
       if (stt.test) {
         health.sttTest = { text, at: Date.now(), bytes: stt.bytes, level, audioSeconds: stt.stream?.audioSeconds ?? null };
         health.sttError = null;

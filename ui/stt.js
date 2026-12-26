@@ -1,12 +1,18 @@
 /**
  * Speech recognition. Two providers:
  *  - webspeech: the browser's Web Speech API (Edge: Azure, Chrome: Google).
- *  - record:    MediaRecorder in 250 ms chunks sent to the server right away (Deepgram streaming).
+ *  - record:    raw 16-bit PCM at 16 kHz in 100 ms frames sent to the server right away (Deepgram streaming).
+ *               MediaRecorder (webm/opus) only when the audio thread cannot run.
+ *
+ * Why PCM (2026-12-26): on the child's PC a 5 s press reached the server as ~3000 bytes of webm, the mic level
+ * was fine, Deepgram heard 0.0 s and then refused the file as "corrupt or unsupported data". Raw PCM has no
+ * container to break, and its size tells the length: 32000 bytes per second.
  */
 export function createStt({ provider, lang, onText, onError, onRecordStart, onRecordChunk, onRecordStop }) {
   if (provider === "webspeech") return webSpeech({ lang, onText, onError });
   return recorder({ onRecordStart, onRecordChunk, onRecordStop, onError });
 }
+
 
 function webSpeech({ lang, onText, onError }) {
   const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -88,11 +94,62 @@ function recorder({ onRecordStart, onRecordChunk, onRecordStop, onError }) {
   }
   function stopMeter() { if (meter) clearInterval(meter); meter = null; return Math.round(peak * 100) / 100; }
 
+  // ----- PCM path -----
+  let pctx = null, pnode = null, psource = null, pstream = null, pcmOn = false, pcmBytes = 0;
+  const wake = () => pctx?.resume().catch(() => {});
+  window.addEventListener("pointerdown", wake);
+  window.addEventListener("keydown", wake);
+  /** Starts PCM capture; false when the audio thread cannot run here (then MediaRecorder is used). */
+  async function startPcm() {
+    if (typeof AudioWorkletNode === "undefined") return false;
+    try {
+      if (!pctx || pctx.state === "closed") {
+        pctx = new AudioContext({ sampleRate: 16000 });
+        await pctx.audioWorklet.addModule("/pcm-worklet.js");
+        pnode = new AudioWorkletNode(pctx, "pcm-frames");
+        pnode.connect(pctx.destination); // outputs silence; the connection keeps it running
+        pnode.port.onmessage = (e) => {
+          if (!pcmOn || aborted) return;
+          const pcm = new Int16Array(e.data.pcm);
+          for (let i = 0; i < pcm.length; i++) { const a = Math.abs(pcm[i]) / 0x8000; if (a > peak) peak = a; }
+          pcmBytes += pcm.byteLength;
+          onRecordChunk(e.data.pcm);
+        };
+      }
+      if (pstream !== stream) { psource?.disconnect(); psource = pctx.createMediaStreamSource(stream); psource.connect(pnode); pstream = stream; }
+      if (pctx.state !== "running") await Promise.race([pctx.resume(), new Promise((r) => setTimeout(r, 300))]);
+      if (pctx.state !== "running") return false; // a hotkey press without any click in the page yet: no audio thread
+      peak = 0;
+      pcmBytes = 0;
+      pcmOn = true;
+      onRecordStart("audio/l16", pctx.sampleRate);
+      return true;
+    } catch (e) {
+      console.warn("PCM capture failed, using MediaRecorder", e);
+      return false;
+    }
+  }
+  function stopPcm() {
+    pcmOn = false;
+    const level = Math.round(peak * 100) / 100;
+    // Recorded nothing: the stream is broken, never reuse it.
+    if (!pcmBytes) dropStream();
+    if (!aborted) onRecordStop(level);
+  }
+  function dropStream() {
+    for (const t of stream?.getTracks() ?? []) t.stop();
+    stream = null;
+    psource?.disconnect(); psource = null; pstream = null;
+  }
+
   return {
+    /** The server could not read the last recording: take a fresh microphone on the next press. */
+    renew() { if (!pcmOn && (!mr || mr.state === "inactive")) dropStream(); },
     async start() {
       try {
         await microphone();
         aborted = false;
+        if (await startPcm()) return;
         const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm";
         mr = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 32000 });
         // Chunks go out strictly in order, the last chunk before the stop signal.
@@ -113,7 +170,7 @@ function recorder({ onRecordStart, onRecordChunk, onRecordStop, onError }) {
         mr.start(250);
       } catch (e) { onError(String(e)); }
     },
-    stop() { try { mr?.stop(); } catch {} },
-    abort() { aborted = true; stopMeter(); try { mr?.stop(); } catch {} },
+    stop() { if (pcmOn) { stopPcm(); return; } try { mr?.stop(); } catch {} },
+    abort() { aborted = true; if (pcmOn) { pcmOn = false; return; } stopMeter(); try { mr?.stop(); } catch {} },
   };
 }

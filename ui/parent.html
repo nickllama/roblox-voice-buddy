@@ -433,7 +433,8 @@
     function appendLog(en) {
       const d = document.createElement("div"); d.className = en.kind;
       d.textContent = `${new Date(en.t).toLocaleTimeString()} [${en.kind}] ${en.text}`;
-      $("#log").appendChild(d); $("#log").scrollTop = $("#log").scrollHeight;
+      // Newest on top: the line you are looking for after something went wrong is the first one.
+      $("#log").prepend(d); $("#log").scrollTop = 0;
     }
   </script>
 </body>

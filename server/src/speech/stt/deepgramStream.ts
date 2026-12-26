@@ -52,7 +52,8 @@ export class DeepgramStream {
   audioSeconds: number | null = null;
   requestId: string | null = null;
 
-  constructor(cfg: DeepgramConfig, lang: string, private h: SttStreamHandlers, endpoint = "wss://api.deepgram.com") {
+  /** pcmRate: the page sends raw 16-bit mono PCM at this rate instead of webm/opus (see ui/stt.js). */
+  constructor(cfg: DeepgramConfig, lang: string, private h: SttStreamHandlers, endpoint = "wss://api.deepgram.com", pcmRate?: number) {
     const params = new URLSearchParams({
       model: cfg.model,
       language: lang,
@@ -60,6 +61,7 @@ export class DeepgramStream {
       punctuate: "true",
       interim_results: "true",
     });
+    if (pcmRate) { params.set("encoding", "linear16"); params.set("sample_rate", String(pcmRate)); params.set("channels", "1"); }
     this.ws = new WebSocket(`${endpoint}/v1/listen?${params}`, { headers: { Authorization: `Token ${cfg.apiKey}` } });
     this.ws.on("open", () => {
       this.open = true;

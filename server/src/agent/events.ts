@@ -8,6 +8,8 @@ export type RoboState = "idle" | "listen" | "think" | "build" | "speak" | "offli
 export type UiEvent =
   | { type: "state"; state: RoboState }
   | { type: "caption"; text: string }
+  /** The recording came with no readable sound: the page drops its microphone stream and opens a fresh one on the next press. */
+  | { type: "mic.renew" }
   /** voiced: the audio for this sentence arrives separately as audio.* events; the page only shows the caption. */
   | { type: "speak"; text: string; id: number; voiced?: boolean; test?: boolean }
   | { type: "speak.cancel" }

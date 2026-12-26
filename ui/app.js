@@ -148,7 +148,7 @@ function buildSpeech() {
       ws.send({ type: "utterance", text });
     },
     onError: (code) => { sttFailed = true; if (sttTest) { sttTest = false; setState("idle"); } ws.send({ type: "stt.error", code }); },
-    onRecordStart: (mime) => ws.send({ type: "audio.start", mime, test: sttTest }),
+    onRecordStart: (mime, rate) => ws.send({ type: "audio.start", mime, rate, test: sttTest }),
     onRecordChunk: (buf) => ws.sendBinary(buf),
     onRecordStop: (level) => { ws.send({ type: "audio.stop", level }); if (sttTest) { sttTest = false; setState("idle"); } },
   });
@@ -239,6 +239,7 @@ function onEvent(e) {
       setState(state);
       break;
     }
+    case "mic.renew": stt?.renew?.(); break;
     case "stt.test":
       // The parent pressed "Test recognition": listen for four seconds and report what was heard.
       if (holding || state === "offline") break;
