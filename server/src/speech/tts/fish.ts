@@ -2,7 +2,10 @@ import { decode, encode } from "@msgpack/msgpack";
 import WebSocket from "ws";
 import type { TtsStreamer, TtsStreamHandlers } from "./elevenlabsStream.js";
 
-/** Fish Audio: s2.1-pro-free is the $0 model with the same quality and languages as s2.1-pro. */
+/**
+ * Fish Audio: s3-pro-free is the $0 model (fair use). It replaced s2.1-pro-free, which Fish deprecated:
+ * still served, but on 2026-12-26 Robo's requests to it came back as errors. See fishModel().
+ */
 export interface FishConfig { apiKey: string; referenceId: string; model: string }
 
 /** A voice offered in the parent panel. lang is the two-letter language the voice was made for. */
@@ -47,8 +50,17 @@ export async function lookupFishVoice(id: string, fallbackLang: string, apiKey =
   }
 }
 
+/** The deprecated free model in a saved config becomes its replacement; anything else is kept. */
+export function fishModel(model: string | undefined): string {
+  const m = (model ?? "").trim();
+  return !m || m === "s2.1-pro-free" ? "s3-pro-free" : m;
+}
+/** Fish's free models refuse custom speed or volume (400), so they get only loudness normalization. */
+export const isFreeModel = (model: string) => /-free$/.test(model);
+
 /** Shared request body for both the HTTP and the WebSocket API. */
-function request(cfg: FishConfig, lang: string, text: string) {
+export function request(cfg: FishConfig, lang: string, text: string) {
+  const free = isFreeModel(fishModel(cfg.model));
   return {
     text,
     reference_id: cfg.referenceId || null,
@@ -56,7 +68,7 @@ function request(cfg: FishConfig, lang: string, text: string) {
     mp3_bitrate: 64,
     latency: "balanced",
     chunk_length: 100,          // minimum allowed: first audio sooner, a child cares about speed
-    prosody: { speed: 0.95, volume: 0, normalize_loudness: true },
+    prosody: free ? { normalize_loudness: true } : { speed: 0.95, volume: 0, normalize_loudness: true },
     language: lang || null,    // text normalization only, does not change the voice
     normalize: true,
   };
@@ -66,7 +78,7 @@ function request(cfg: FishConfig, lang: string, text: string) {
 export async function synthesizeFish(cfg: FishConfig, text: string, lang = "en"): Promise<Buffer> {
   const res = await fetch(`${API}/v1/tts`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${cfg.apiKey}`, model: cfg.model, "content-type": "application/json" },
+    headers: { Authorization: `Bearer ${cfg.apiKey}`, model: fishModel(cfg.model), "content-type": "application/json" },
     body: JSON.stringify(request(cfg, lang, text)),
   });
   if (!res.ok) throw new Error(`Fish Audio ${res.status}: ${(await res.text()).slice(0, 200)}`);
@@ -90,7 +102,7 @@ export class FishStream implements TtsStreamer {
 
   constructor(cfg: FishConfig, lang: string, private h: TtsStreamHandlers, endpoint = "wss://api.fish.audio") {
     this.ws = new WebSocket(`${endpoint}/v1/tts/live`, {
-      headers: { Authorization: `Bearer ${cfg.apiKey}`, model: cfg.model },
+      headers: { Authorization: `Bearer ${cfg.apiKey}`, model: fishModel(cfg.model) },
     });
     this.ws.on("open", () => {
       this.ws.send(encode({ event: "start", request: request(cfg, lang, "") }));

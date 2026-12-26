@@ -35,7 +35,7 @@
     "provider": "edge",
     "elevenlabs": { "apiKey": "", "voiceId": "", "model": "eleven_flash_v2_5" },
     "fish": {
-      "apiKey": "", "referenceId": "", "model": "s2.1-pro-free",
+      "apiKey": "", "referenceId": "", "model": "s3-pro-free",
       "voices": []
     },
     "edge": { "voiceMatch": "Online \\(Natural\\)" }

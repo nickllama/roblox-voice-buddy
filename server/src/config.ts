@@ -47,7 +47,7 @@ export interface Config {
     provider: TtsProvider;
     elevenlabs: { apiKey: string; voiceId: string; model: string };
     /**
-     * Fish Audio: referenceId is a voice from fish.audio, model s2.1-pro-free is $0. voices is the parent's own
+     * Fish Audio: referenceId is a voice from fish.audio, model s3-pro-free is $0 (s2.1-pro-free in an old config is read as s3-pro-free). voices is the parent's own
      * list, filled from the panel and kept only in config.json (the repository ships none); with an empty
      * referenceId the first listed voice for the child's language is used.
      */

@@ -44,7 +44,7 @@ test("FishStream: start with request, text, flush, stop, audio frames, finish", 
   assert.equal(failed, null);
   assert.equal(ended, true);
   assert.equal(headers.authorization, "Bearer fk");
-  assert.equal(headers.model, "s2.1-pro-free");
+  assert.equal(headers.model, "s3-pro-free"); // the deprecated model in an old config is sent as its replacement
   assert.deepEqual(got.map((m) => m.event), ["start", "text", "flush", "stop"]);
   assert.equal(got[0].request.text, "");
   assert.equal(got[0].request.reference_id, "voice1");
