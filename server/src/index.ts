@@ -13,6 +13,7 @@ import { isStopCommand } from "./stopCommand.js";
 import { Bedtime, localClock, parseHM, validTimeZone } from "./bedtime.js";
 import { ClaudeLogin, claudeExe } from "./claudeLogin.js";
 import { claudeEnv, tokenRefused } from "./agent/session.js";
+import { PublishPermission } from "./publishPermission.js";
 import { type Fact, hasCommand, isDontKnow, lastNumber, MathTrainer, MAX_MISSES, parseTables } from "./math.js";
 import { startHotkey } from "./hotkey.js";
 import { minutes, phrases } from "./i18n.js";
@@ -33,6 +34,7 @@ const UI_DIR = path.join(ROOT, "ui");
 const ttsCache = new TtsCache(path.join(ROOT, "workspace", "tts-cache"));
 const stats = new DailyStats(path.join(cfg.claude.workspace, "stats.json"));
 const math = new MathTrainer(path.join(cfg.claude.workspace, "math.json"));
+const publishPermission = new PublishPermission(path.join(cfg.claude.workspace, "publish.json"));
 const lang = () => cfg.language.split("-")[0];
 const P = () => phrases(cfg.language);
 
@@ -76,16 +78,16 @@ function synthesizeServer(text: string): Promise<Buffer> {
 
 // ---------- channel to the parent ----------
 let askId = 0;
-const pendingAsks = new Map<number, (ok: boolean) => void>();
+const pendingAsks = new Map<number, (ok: boolean, always: boolean) => void>();
 const gate: ParentGate = {
-  ask(question, timeoutMs) {
+  ask(question, timeoutMs, alwaysLabel) {
     const id = ++askId;
     const parents = [...clients].filter((c) => c.parent);
     if (parents.length === 0) return Promise.resolve(false);
-    broadcast({ type: "parent.ask", id, question }, true);
-    return new Promise<boolean>((resolve) => {
+    broadcast({ type: "parent.ask", id, question, ...(alwaysLabel ? { always: alwaysLabel } : {}) }, true);
+    return new Promise<boolean | "always">((resolve) => {
       const t = setTimeout(() => { pendingAsks.delete(id); resolve(false); }, timeoutMs);
-      pendingAsks.set(id, (ok) => { clearTimeout(t); pendingAsks.delete(id); resolve(ok); });
+      pendingAsks.set(id, (ok, always) => { clearTimeout(t); pendingAsks.delete(id); resolve(ok && always && alwaysLabel ? "always" : ok); });
     });
   },
 };
@@ -146,6 +148,8 @@ const session = new RoboSession(getCfg, (e) => {
     publish: runPublish,
     notice: (t) => { log("robo", t); broadcast({ type: "notice", text: t }); },
     askParentPhrase: () => P().askParent,
+    publishAllowed: () => publishPermission.allowed,
+    allowPublishing: () => { publishPermission.allow(); pushHealth(); },
   }),
 });
 
@@ -170,6 +174,7 @@ const health: Health = {
   math: null,
   bedtime: null,
   days: [],
+  publishAllowed: null,
 };
 
 function ttsHint(code: string, voice: string | null): string {
@@ -201,6 +206,7 @@ function healthSnapshot(): Health {
     ...health,
     studioLauncher: process.platform === "win32" ? fs.existsSync(cfg.roblox.mcpBat) : null,
     studioSession: session.studio,
+    publishAllowed: publishPermission.allowedAt ? { at: publishPermission.allowedAt } : null,
     sttProvider: cfg.stt.provider,
     ttsProvider: cfg.tts.provider,
     ttsVoicePinned: voicePinned(),
@@ -751,10 +757,11 @@ async function onParentCommand(c: Client, cmd: UiCommand) {
       if (!session.say(cmd.text, "parent")) c.ws.send(JSON.stringify({ type: "error", text: "Robo is busy" }));
       break;
     case "parent.answer":
-      pendingAsks.get(cmd.id)?.(cmd.ok);
+      pendingAsks.get(cmd.id)?.(cmd.ok, !!cmd.always);
       break;
     case "parent.reset":
       play.startedAt = null;
+      if (publishPermission.allowed) { publishPermission.revoke(); log("parent", "new game: publishing asks you again"); pushHealth(); }
       if (play.onBreak) endBreak("new game");
       await session.start(true);
       broadcast({ type: "speak", text: P().newGame, id: -1 });
@@ -856,6 +863,11 @@ async function onParentCommand(c: Client, cmd: UiCommand) {
     case "parent.break":
       if (cmd.on && !play.onBreak) startBreak("parent");
       else if (!cmd.on && play.onBreak) endBreak("parent");
+      break;
+    case "parent.publish.revoke":
+      publishPermission.revoke();
+      log("parent", "publishing permission revoked: Robo asks before the next publish");
+      pushHealth();
       break;
     case "parent.publish":
       try { log("parent", `publish: ${await runPublish()}. First time: finish the dialog in Studio (name, Create).`); }

@@ -86,7 +86,7 @@ export function buildSystemPrompt(cfg: Config, languageName: string): string {
     `- ${saving}`,
     `- Project notes: the file ${notes} describes what has been built so far. After a change that matters, update it with the Write tool: short English bullet points, nothing else goes in it.`,
     "- The Roblox Studio tools are the only way to change the game. Do not describe code to the child; run it.",
-    "- Publishing: when the child asks to publish, share or upload the game, first make it ready: a spawn point exists, the game can be played from start to finish, run one playtest even if playtesting is otherwise off. Then call request_publish with one sentence about the game and tell the child to ask a grown-up. A grown-up approves it; never try to publish any other way. If it was not approved, say it will happen another time.",
+    "- Publishing: when the child asks to publish, share or upload the game, first make it ready: a spawn point exists, the game can be played from start to finish, run one playtest even if playtesting is otherwise off. Then call request_publish with one sentence about the game. A grown-up approves it in their panel, or allowed this game earlier; the result says which. Never try to publish any other way. If it was not approved, say it will happen another time.",
     "",
     "# What has been built so far (project notes)",
     loadNotes(cfg).trim(),

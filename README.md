@@ -133,8 +133,10 @@ window with its reset time. **Days with Robo** is the per-day table kept across 
 so time away is not counted), first and last command, commands, requests, steps, tokens, cost estimate
 and breaks, for the last 14 days with a total line. **Publish game** sends Alt+P to the Studio window. When the child asks Robo
 to publish, Robo gets the game ready (spawn point, one playtest) and asks you in the panel with a one-line
-summary; "Allow" sends the same Alt+P, "No" or two minutes of silence means not now. Claude has no other
-way to publish.
+summary; "Allow" sends the same Alt+P once, "No" or two minutes of silence means not now. "Allow this
+game" publishes and lets Robo publish later updates of the same game without asking; the panel shows it
+under the buttons, and **New game** or **Revoke publishing** ends it (kept in `workspace\publish.json`).
+Claude has no other way to publish.
 
 Typical fixes: `network` from browser recognition means Windows blocks online speech
 (Settings → Privacy & security → Speech → Online speech recognition) or there is no internet;

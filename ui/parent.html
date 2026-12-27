@@ -70,6 +70,10 @@
         <button id="breakBtn">Break now</button>
         <button id="refresh">Refresh log</button>
       </div>
+      <div class="row">
+        <small id="pubState" style="flex:1">Publishing: Robo asks you each time.</small>
+        <button id="pubRevoke" hidden>Revoke publishing</button>
+      </div>
       <div class="row"><input id="say" placeholder="Give Robo a text hint…" style="flex:1"><button id="sayBtn">Send</button></div>
     </section>
 
@@ -223,6 +227,7 @@
     $("#testTts").onclick = () => ws.send({ type: "parent.test.tts" });
     $("#testStt").onclick = () => ws.send({ type: "parent.test.stt" });
     $("#publish").onclick = () => { if (confirm("Publish the open place to Roblox? Studio gets Alt+P; the first time, finish its dialog there.")) ws.send({ type: "parent.publish" }); };
+    $("#pubRevoke").onclick = () => ws.send({ type: "parent.publish.revoke" });
     $("#lang").onchange = () => { $("#langOther").disabled = $("#lang").value !== "other"; };
 
     $("#saveCfg").onclick = () => {
@@ -298,9 +303,10 @@
         case "parent.ask": {
           const div = document.createElement("div"); div.className = "row ask"; div.id = "ask" + e.id;
           div.innerHTML = `<span style="flex:1">${e.question}</span>`;
-          for (const [label, ok] of [["Allow", true], ["No", false]]) {
-            const b = document.createElement("button"); b.textContent = label; b.className = ok ? "primary" : "";
-            b.onclick = () => { ws.send({ type: "parent.answer", id: e.id, ok }); div.remove(); };
+          const choices = [["Allow", true, false], ...(e.always ? [[e.always, true, true]] : []), ["No", false, false]];
+          for (const [label, ok, always] of choices) {
+            const b = document.createElement("button"); b.textContent = label; b.className = ok && !always ? "primary" : "";
+            b.onclick = () => { ws.send({ type: "parent.answer", id: e.id, ok, always }); div.remove(); };
             div.appendChild(b);
           }
           $("#asks").appendChild(div);
@@ -339,6 +345,10 @@
     }
 
     function renderHealth(h) {
+      $("#pubState").textContent = h.publishAllowed
+        ? `Publishing: allowed for this game since ${new Date(h.publishAllowed.at).toLocaleString()}. Robo publishes and updates it without asking until "New game" or "Revoke publishing".`
+        : "Publishing: Robo asks you each time. Answer \"Allow this game\" to let it publish and update the current game without asking.";
+      $("#pubRevoke").hidden = !h.publishAllowed;
       const rows = [];
       const row = (cls, text, hint) => rows.push(`<div class="${cls}">${esc(text)}${hint ? `<br><small>${esc(hint)}</small>` : ""}</div>`);
       const t = (at) => at ? new Date(at).toLocaleTimeString() : "";

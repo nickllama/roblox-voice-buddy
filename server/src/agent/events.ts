@@ -28,7 +28,7 @@ export type UiEvent =
   | { type: "stt.test" }
   /** Hands-free mode: on = the page keeps the microphone open; awake = phrases go to Robo; pauseMs ends a phrase. */
   | { type: "handsfree"; on: boolean; awake: boolean; pauseMs: number }
-  | { type: "parent.ask"; id: number; question: string }
+  | { type: "parent.ask"; id: number; question: string; always?: string }
   | { type: "parent.update"; status: unknown }
   | { type: "parent.health"; health: Health }
   | { type: "parent.log"; entries: unknown[] }
@@ -39,6 +39,8 @@ export type UiEvent =
 
 /** What the parent panel shows as "Health": each item is plain data, the panel renders the words. */
 export interface Health {
+  /** The parent's standing yes to publishing the current game ("Allow this game"); null = Robo asks each time. */
+  publishAllowed: { at: number } | null;
   /** Play timer: started at the first command of the sitting; break end (null = waits for the parent) while on a break. */
   play: { startedAt: number | null; breakUntil: number | null; onBreak: boolean; maxMinutes: number; breakMinutes: number };
   claude: { loggedIn: boolean; method: string } | null;
@@ -121,7 +123,7 @@ export type UiCommand =
   | { type: "diag"; speechRecognition: boolean; mediaRecorder: boolean; mse: boolean; voices: string[]; voicesTotal: number }
   | { type: "parent.auth"; pin: string }
   | { type: "parent.say"; text: string }
-  | { type: "parent.answer"; id: number; ok: boolean }
+  | { type: "parent.answer"; id: number; ok: boolean; always?: boolean }
   | { type: "parent.reset" }
   | { type: "parent.prompt.get" }
   | { type: "parent.prompt.set"; text: string }
@@ -135,6 +137,8 @@ export type UiCommand =
   | { type: "parent.test.stt" }
   /** Sends Alt+P to the Studio window (scripts/publish.ps1). A parent's action, never Claude's. */
   | { type: "parent.publish" }
+  /** Takes back the standing "Allow this game": Robo asks before the next publish again. */
+  | { type: "parent.publish.revoke" }
   /** Start a break now, or end the current one and let the child continue. */
   | { type: "parent.break"; on: boolean }
   /** The parent's own list of Fish Audio voices (kept in config.json): text holds IDs or links to voice pages. */

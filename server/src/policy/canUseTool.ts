@@ -7,7 +7,8 @@ import { CODE_TOOLS, GENERATE_TOOLS, tool } from "./rules.js";
 
 /** Channel to the parent: a question, an answer within the timeout, otherwise a refusal. */
 export interface ParentGate {
-  ask(question: string, timeoutMs: number): Promise<boolean>;
+  /** With alwaysLabel the panel shows a third button with that text; pressing it resolves to "always". */
+  ask(question: string, timeoutMs: number, alwaysLabel?: string): Promise<boolean | "always">;
 }
 
 export interface PolicyEvents {
