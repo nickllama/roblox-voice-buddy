@@ -11,7 +11,8 @@ export type UiEvent =
   /** The recording came with no readable sound: the page drops its microphone stream and opens a fresh one on the next press. */
   | { type: "mic.renew" }
   /** voiced: the audio for this sentence arrives separately as audio.* events; the page only shows the caption. */
-  | { type: "speak"; text: string; id: number; voiced?: boolean; test?: boolean }
+  /** parts: the same text split by language (English quiz phrases), for browser voices; a server voice says text whole. */
+  | { type: "speak"; text: string; id: number; voiced?: boolean; test?: boolean; parts?: { text: string; lang?: string }[] }
   | { type: "speak.cancel" }
   | { type: "audio.begin"; id: number }
   | { type: "audio.chunk"; id: number; dataBase64: string }
@@ -72,6 +73,8 @@ export interface Health {
   bedtime: { local: string; timeZone: string; warnAt: string; at: string; wakeAt: string; clockOffsetSec: number; tonight: "warned" | "sleeping" | "allowed" | null } | null;
   /** Multiplication before tasks: null when off; stars (finished quizzes), right answers and, per table, facts learned out of total. */
   math: { stars: number; right: number; tables: { table: number; learned: number; total: number }[] } | null;
+  /** English phrases before tasks: null when off; stars, right answers, phrases met and learned out of the list. */
+  english: { stars: number; right: number; met: number; learned: number; total: number } | null;
   /** Hands-free mode: turned on in the panel, and whether Robo currently takes phrases as commands. */
   handsFree: { on: boolean; awake: boolean };
   /** Per-day counters (newest first) from workspace/stats.json: play time, commands, tokens. */

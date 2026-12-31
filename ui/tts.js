@@ -12,6 +12,7 @@ export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd,
   let playingSince = 0;
   let voice = null;
   const badVoices = new Set();
+  const badOther = new Set(); // failed voices of another language (English quiz phrases): kept apart so the child's own voice choice is not affected
 
   function pickVoice() {
     const voices = speechSynthesis.getVoices().filter((v) => v && v.name && v.lang && !badVoices.has(v.name));
@@ -48,6 +49,33 @@ export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd,
     }
     return { ok: false, voice: voice?.name ?? "(system)", ms: 0, error: errors.join("; ") };
   }
+  /** A voice for another language (the English phrases of the quiz): a neural one when there is, else any. */
+  function voiceFor(l) {
+    const prefix = l.slice(0, 2).toLowerCase();
+    const list = speechSynthesis.getVoices().filter((v) => v && v.lang && v.lang.toLowerCase().startsWith(prefix) && !badOther.has(v.name));
+    const re = new RegExp(voiceMatch || ".", "i");
+    // Neural first, then the plain Windows/Chrome voices (Microsoft Zira, Google US English) before any other.
+    return list.find((v) => re.test(v.name)) || list.find((v) => /Microsoft|Google/.test(v.name)) || list.find((v) => v.localService) || list[0] || null;
+  }
+  /**
+   * A line in parts by language (speak.parts from the server): the English phrase with an English voice,
+   * the rest with the child's language. A part whose English voice fails is said with the usual voice.
+   */
+  async function sayParts(item) {
+    if (!item.parts?.some((p) => p.lang && p.lang.slice(0, 2).toLowerCase() !== lang.slice(0, 2).toLowerCase())) return sayBrowser(item.text);
+    let first = null;
+    const errors = [];
+    for (const p of item.parts) {
+      const other = p.lang && p.lang.slice(0, 2).toLowerCase() !== lang.slice(0, 2).toLowerCase();
+      const v = other ? voiceFor(p.lang) : null;
+      let r = other && v ? await playBrowser(p.text, v, p.lang) : null;
+      if (r && !r.ok) { errors.push(`${r.voice}: ${r.error}`); badOther.add(v.name); }
+      if (!r || !r.ok) r = await sayBrowser(p.text);
+      if (!r.ok) errors.push(r.error);
+      first ??= r;
+    }
+    return { ok: errors.length === 0, voice: first?.voice ?? "(system)", ms: first?.ms ?? 0, error: errors.length ? errors.join("; ") : null };
+  }
   /** After two server-voice failures in a row the browser voice speaks straight away for 3 minutes, instead of every phrase waiting for the server first. */
   let serverFails = 0, serverSkipUntil = 0;
   if ("speechSynthesis" in window) {
@@ -71,15 +99,15 @@ export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd,
         // Fish/ElevenLabs failed (out of credits, offline, slow): say it with the browser voice instead of
         // staying silent. On 2026-12-25 Robo went quiet and the quiz questions could not be heard at all.
         if (!result.ok && "speechSynthesis" in window) {
-          const fb = await sayBrowser(item.text);
+          const fb = await sayParts(item);
           result = { ...result, ok: false, error: `${result.error}; ${fb.ok ? `said with the browser voice ${fb.voice}${fb.error ? ` (${fb.error})` : ""}` : `browser voice failed too: ${fb.error}`}` };
           result.spoken = fb.ok;
         }
       } else if (provider !== "edge") {
-        const fb = await sayBrowser(item.text);
+        const fb = await sayParts(item);
         result = { ok: false, spoken: fb.ok, voice: fb.voice, ms: fb.ms, error: `${provider} skipped for a few minutes after failing twice; ${fb.ok ? `said with the browser voice ${fb.voice}` : `browser voice failed too: ${fb.error}`}` };
       } else {
-        result = await sayBrowser(item.text);
+        result = await sayParts(item);
       }
     } catch (e) {
       console.warn("tts", e);
@@ -91,12 +119,12 @@ export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd,
     next();
   }
 
-  function playBrowser(text) {
+  function playBrowser(text, v = voice, l = lang) {
     return new Promise((resolve) => {
       if (!("speechSynthesis" in window)) return resolve({ ok: false, voice: null, ms: 0, error: "unsupported" });
       const u = new SpeechSynthesisUtterance(text);
-      if (voice) u.voice = voice;
-      u.lang = lang;
+      if (v) u.voice = v;
+      u.lang = l;
       u.rate = 0.95;
       u.pitch = 1.05;
       const t0 = performance.now();
@@ -104,7 +132,7 @@ export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd,
       const finish = (ok, error) => {
         if (finished) return;
         finished = true;
-        resolve({ ok, voice: voice?.name ?? "(system)", ms: Math.round(performance.now() - t0), error: error ?? null });
+        resolve({ ok, voice: v?.name ?? "(system)", ms: Math.round(performance.now() - t0), error: error ?? null });
       };
       u.onstart = () => { started = true; };
       u.onend = () => finish(started, started ? null : "ended-without-start");
@@ -153,7 +181,8 @@ export function createTts({ provider, voiceMatch, lang, audioEl, onStart, onEnd,
 
   let lastItem = null;
   return {
-    speak(text, done) { lastItem = { text, done }; queue.push(lastItem); next(); },
+    /** parts: the same text split by language (see sayParts); only browser voices use it. */
+    speak(text, done, parts) { lastItem = { text, done, parts }; queue.push(lastItem); next(); },
     /** The most recently queued item; app.js marks it when the phrase is a "Test voice" from the panel. */
     get lastItem() { return lastItem; },
     cancel() {

@@ -204,8 +204,8 @@ async function sendDiag() {
  * "Finished" includes audio that has not arrived yet: the server may end its turn (and send the multiplication line)
  * while the speech service is still producing the last sentence.
  */
-function speakQueued(text, id, test = false) {
-  stream.whenDone(() => { tts.speak(text, () => ws.send({ type: "speak.done", id })); markLastTest(test); });
+function speakQueued(text, id, test = false, parts) {
+  stream.whenDone(() => { tts.speak(text, () => ws.send({ type: "speak.done", id }), parts); markLastTest(test); });
 }
 // tts.speak takes (text, done); the test flag rides on the queued item so onResult can report it to the panel.
 function markLastTest(test) { if (test && tts.lastItem) tts.lastItem.test = true; }
@@ -222,7 +222,7 @@ function onEvent(e) {
     case "speak":
       if (state !== "speak" && state !== "listen") setState("speak");
       if (e.voiced) { caption.textContent = e.text; break; } // the audio for this sentence is already coming via audio.*
-      speakQueued(e.text, e.id, !!e.test);
+      speakQueued(e.text, e.id, !!e.test, e.parts);
       break;
     case "speak.cancel": tts.cancel(); stream.cancel(); break;
     case "audio.begin": stream.begin(e.id); break;

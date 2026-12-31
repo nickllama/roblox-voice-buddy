@@ -183,6 +183,21 @@ itself, so the questions cost no Claude requests. The child cannot switch the pr
 by asking Robo: only the settings change it. Progress is kept in `workspace\math.json` and Health shows
 stars, right answers and learned facts per table.
 
+### English phrases before every task
+
+Off by default; turn it on in **Settings** ("English phrases before every task"). It is for a
+Russian-speaking child: the child's language must be Russian. Robo asks primary-school phrases before the
+task, two right answers per task by default: greetings, colours, numbers, animals, family, things,
+then short sentences such as "I like it" or "Let's play" (`server/src/english.ts`, about 90 phrases).
+Mixed mode: a new phrase is "repeat after me" ("Повтори за мной: Hello. Это значит «привет»"); after two
+right repeats Robo asks it the other way ("Как по-английски будет «привет»?"), and a wrong translation
+sends it back to repeating. New phrases come a few at a time, in order. The answer is checked leniently,
+by how it sounds, so a child's accent and Edge's Cyrillic spelling ("хэллоу") both count. The same rules
+as multiplication apply to "I don't know", three misses, another task said instead of an answer, stars
+and surprises. With multiplication also on, tasks take turns between the two. With Edge voices the
+English phrase is said by an English voice; Fish Audio says the whole line itself. Progress is kept in
+`workspace\english.json` and Health shows stars and how many phrases are met and learned.
+
 ### Hands-free mode
 
 Off by default; turn it on in **Settings** ("Hands-free: Robo listens without the button"). The
@@ -243,6 +258,7 @@ server/src/i18n.ts    child-facing phrases per language (en, ru)
 server/src/hotkey.ts  global push-to-talk key (uiohook-napi)
 server/src/handsFree.ts  hands-free mode: wake phrase, stop phrase, quiet time
 server/src/math.ts    multiplication quiz before every task: facts, answers, stars
+server/src/english.ts English phrases before a task: phrase list, repeat/translate, lenient check
 server/src/bedtime.ts bedtime warning and good night by the family's local time
 server/src/claudeLogin.ts  Claude sign-in from the parent panel (runs claude auth login)
 ui/                   child's page, browser STT/TTS, hands-free listening, parent panel, ui/i18n.js

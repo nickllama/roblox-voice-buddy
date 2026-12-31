@@ -43,6 +43,19 @@ export interface Phrases {
   mathDone: string;
   /** Too many wrong answers or none: the right answer, and Robo starts the task anyway. */
   mathGiveUp: string;
+  /**
+   * English phrases before a task (english.ts). {en}: the English phrase, said with an English voice where the
+   * page uses browser voices; {ru}: its meaning; {pen}: the phrase just answered wrong; {stars}: stars so far.
+   * A question is enRepeat or enTranslate; enFirst, enRight, enWrong and enAgain go in front of it.
+   */
+  enFirst: string;
+  enRepeat: string;
+  enTranslate: string;
+  enRight: string;
+  enWrong: string;
+  enAgain: string;
+  enDone: string;
+  enGiveUp: string;
   /** Hands-free mode: the answer to the wake phrase, and to the stop phrase. */
   handsFreeHello: string;
   handsFreeBye: string;
@@ -82,6 +95,14 @@ const en: Phrases = {
   mathAgain: "First answer me: what is {a} times {b}?",
   mathDone: "Right! Well done, here's a star. Stars: {stars}. Now I'm building!",
   mathGiveUp: "{pa} times {pb} is {pc}. Okay, we'll practise later. Now I'm building!",
+  enFirst: "First, English!",
+  enRepeat: "Repeat after me: {en} It means \"{ru}\".",
+  enTranslate: "How do you say \"{ru}\" in English?",
+  enRight: "Right!",
+  enWrong: "Almost. It's {pen}.",
+  enAgain: "First answer me.",
+  enDone: "Well done, here's a star. English stars: {stars}. Now I'm building!",
+  enGiveUp: "It's {pen}. Okay, we'll practise later. Now I'm building!",
   handsFreeHello: "Hi! I'm listening.",
   handsFreeBye: "Bye! Call me when you need me.",
   objectWord: "object",
@@ -118,6 +139,14 @@ const ru: Phrases = {
   mathAgain: "Сначала ответь: сколько будет {a} умножить на {b}?",
   mathDone: "Правильно! Молодец, держи звезду. Звёзд у тебя: {stars}. Теперь строю!",
   mathGiveUp: "{pa} умножить на {pb} будет {pc}. Ладно, потренируемся потом. Теперь строю!",
+  enFirst: "Сначала английский!",
+  enRepeat: "Повтори за мной: {en} Это значит «{ru}».",
+  enTranslate: "Как по-английски будет «{ru}»?",
+  enRight: "Правильно!",
+  enWrong: "Почти. Правильно так: {pen}.",
+  enAgain: "Сначала ответь мне.",
+  enDone: "Молодец, держи звезду. Звёзд за английский: {stars}. Теперь строю!",
+  enGiveUp: "Правильно так: {pen}. Ладно, потренируемся потом. Теперь строю!",
   handsFreeHello: "Привет! Я слушаю.",
   handsFreeBye: "Пока! Позови меня, когда понадоблюсь.",
   objectWord: "объект",

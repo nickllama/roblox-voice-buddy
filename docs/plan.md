@@ -274,6 +274,28 @@ one-year token stays a PowerShell step.
 
 ---
 
+### 6.5 English phrases (2026-12-30, off by default)
+
+The parent asked Robo to teach primary-school English phrases too, in a mixed format: "repeat after me" for
+a new phrase, "translate" once it is familiar. `server/src/english.ts` copies the multiplication quiz: the
+task waits behind `english.perTask` right answers (2 by default), the server says fixed lines and checks
+the answers itself, three misses start the task anyway, stars and a surprise every `bonusAfterRight` right
+answers. A phrase moves to "translate" after two right repeats (Leitner box 2); a wrong answer puts it back
+in box 0. New phrases enter in list order while fewer than four are still at the repeat stage.
+
+Checking: Deepgram with `language=ru` writes clear English in Latin letters (tested 2026-12-30 with
+synthesized "Hello", "Thank you", "What is your name?"; `language=multi` was no better and got the Russian
+sentence wrong), and Edge's Russian recognition writes it in Cyrillic. Both sides are reduced to a
+consonant skeleton (th and z to s, w to v, c and q to k, vowels dropped, Cyrillic transliterated) and
+compared with an edit distance of about a third; each phrase also carries its Cyrillic sound ("сэнк ю")
+and accepted alternatives ("hi"). Short phrases ("yes", "no") must match a whole word in a short answer;
+an answer much longer than the phrase is another task, not an answer. The meanings are Russian, so the
+practice runs only when the child's language is Russian.
+
+Voice: the line goes out as `speak` with `parts`; the English phrase is a part with `lang: "en-US"`.
+Browser voices say that part with an English voice (a Russian voice mangles it); Fish Audio and
+ElevenLabs get the whole line in one request. With both practices on, tasks alternate between them.
+
 ## 7. Repository structure
 
 ```

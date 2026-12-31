@@ -69,6 +69,12 @@ export interface Config {
    */
   math: { enabled: boolean; tables: number[]; perTask: number; bonusAfterRight: number };
   /**
+   * English phrases before every task (off by default, see server/src/english.ts; for Russian-speaking children).
+   * perTask: right answers before Robo starts the task; bonusAfterRight: right answers in all for one surprise.
+   * With both practices on, tasks take turns: one waits behind multiplication, the next behind English.
+   */
+  english: { enabled: boolean; perTask: number; bonusAfterRight: number };
+  /**
    * Bedtime by the family's local time (off by default, see server/src/bedtime.ts): a warning at warnAt, good night
    * and no more work at "at", until wakeAt. timeZone: IANA name such as "Europe/Berlin"; empty = the PC's own zone.
    */

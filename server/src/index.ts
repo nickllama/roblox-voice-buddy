@@ -14,6 +14,7 @@ import { Bedtime, localClock, parseHM, validTimeZone } from "./bedtime.js";
 import { ClaudeLogin, claudeExe } from "./claudeLogin.js";
 import { claudeEnv, tokenRefused } from "./agent/session.js";
 import { PublishPermission } from "./publishPermission.js";
+import { EnglishTrainer, isDontKnowEn, matchesPhrase, MAX_MISSES as EN_MAX_MISSES, type Phrase, type Question } from "./english.js";
 import { type Fact, hasCommand, isDontKnow, lastNumber, MathTrainer, MAX_MISSES, parseTables } from "./math.js";
 import { startHotkey } from "./hotkey.js";
 import { minutes, phrases } from "./i18n.js";
@@ -34,6 +35,7 @@ const UI_DIR = path.join(ROOT, "ui");
 const ttsCache = new TtsCache(path.join(ROOT, "workspace", "tts-cache"));
 const stats = new DailyStats(path.join(cfg.claude.workspace, "stats.json"));
 const math = new MathTrainer(path.join(cfg.claude.workspace, "math.json"));
+const english = new EnglishTrainer(path.join(cfg.claude.workspace, "english.json"));
 const publishPermission = new PublishPermission(path.join(cfg.claude.workspace, "publish.json"));
 const lang = () => cfg.language.split("-")[0];
 const P = () => phrases(cfg.language);
@@ -132,6 +134,58 @@ function sayMath(text: string) {
   mathSaid = new Set((text.match(/\d+/g) ?? []).map(Number));
   broadcast({ type: "speak", text, id: -1 });
 }
+// ---------- English phrases before a task ----------
+// The same idea as the multiplication quiz (see english.ts): repeat-after-me for new phrases, translate for familiar ones.
+// The meanings are Russian, so it runs only for a Russian-speaking child.
+const englishOn = () => !!cfg.english?.enabled && lang() === "ru";
+const englishPerTask = () => Math.min(10, Math.max(1, Math.round(Number(cfg.english?.perTask) || 2)));
+const englishBonusAfter = () => Math.max(0, Math.round(Number(cfg.english?.bonusAfterRight) || 0));
+type SpeakPart = { text: string; lang?: string };
+/** The phrase as Robo says it inside a sentence: with a full stop, so the Russian after it starts a new sentence. */
+const enSaid = (p: Phrase) => (/[.!?]$/.test(p.en) ? p.en : `${p.en}.`);
+const enBare = (p: Phrase) => p.en.replace(/[.!?]+$/, "");
+const enQuestion = (q: Question) => (q.mode === "repeat" ? P().enRepeat : P().enTranslate);
+/**
+ * A quiz line in parts: the English phrase is its own part with lang en-US, so browser voices say it with an
+ * English voice (a Russian voice mangles "Hello"); a server voice gets the whole line at once.
+ */
+function englishLine(template: string, q: Question | null, prev?: Phrase): SpeakPart[] {
+  const parts: SpeakPart[] = [];
+  const re = /\{(en|pen)\}/g;
+  let last = 0;
+  const ru = (t: string) => t.replace("{ru}", q?.phrase.ru ?? "").replace("{stars}", String(english.stars));
+  for (let m = re.exec(template); m; m = re.exec(template)) {
+    parts.push({ text: ru(template.slice(last, m.index)) });
+    const p = m[1] === "en" ? q?.phrase : prev;
+    if (p) parts.push({ text: m[1] === "en" ? enSaid(p) : enBare(p), lang: "en-US" });
+    last = m.index + m[0].length;
+  }
+  parts.push({ text: ru(template.slice(last)) });
+  // "Правильно так: {pen}. Повтори…" leaves the "." after the phrase at the start of the next part: it joins the phrase.
+  const out: SpeakPart[] = [];
+  for (const x of parts.map((y) => ({ ...y, text: y.text.trim() })).filter((y) => y.text)) {
+    const lead = /^([.,!?»]+)\s*/.exec(x.text);
+    if (lead && out.length) { out[out.length - 1].text += lead[1]; x.text = x.text.slice(lead[0].length); }
+    if (x.text) out.push(x);
+  }
+  return out;
+}
+function sayEnglish(parts: SpeakPart[]) {
+  mathSaid = new Set();
+  broadcast({ type: "speak", text: parts.map((x) => x.text).join(" "), parts, id: -1 });
+}
+const englishBonusNote = () => `The child has just reached another ${englishBonusAfter()} right answers in the English practice. As the bonus, add one small fun surprise to the game near where the child is building (for example a golden star statue, a little fountain of sparkles or a treasure chest), at most 20 parts, and say in one short sentence that this is the bonus for the English. Then do the child's task as usual.`;
+
+/** With both practices on, tasks take turns between them. */
+let lastPractice: "math" | "english" | null = null;
+function nextPractice(): "math" | "english" | null {
+  const on = [mathOn() && "math", englishOn() && "english"].filter(Boolean) as ("math" | "english")[];
+  if (on.length < 2) return on[0] ?? null;
+  return lastPractice === "math" ? "english" : "math";
+}
+const practiceOpen = () => math.expectsAnswer || english.expectsAnswer;
+function cancelPractice() { math.cancel(); english.cancel(); }
+
 const mathBonusNote = () => `The child has just reached another ${mathBonusAfter()} right answers in the multiplication quiz. As the bonus, add one small fun surprise to the game near where the child is building (for example a golden star statue, a little fountain of sparkles or a treasure chest), at most 20 parts, and say in one short sentence that this is the bonus for the right answers. Then do the child's task as usual.`;
 
 const session = new RoboSession(getCfg, (e) => {
@@ -172,6 +226,7 @@ const health: Health = {
   play: { startedAt: null, breakUntil: null, onBreak: false, maxMinutes: cfg.session.maxMinutes, breakMinutes: cfg.session.breakMinutes },
   handsFree: { on: false, awake: false },
   math: null,
+  english: null,
   bedtime: null,
   days: [],
   publishAllowed: null,
@@ -218,6 +273,7 @@ function healthSnapshot(): Health {
     play: { startedAt: play.startedAt, breakUntil: play.breakUntil, onBreak: play.onBreak, maxMinutes: cfg.session.maxMinutes, breakMinutes: cfg.session.breakMinutes },
     handsFree: { on: !!cfg.handsFree.enabled, awake: hf.awake },
     math: mathOn() ? math.progress(mathTables()) : null,
+    english: englishOn() ? english.progress() : null,
     bedtime: cfg.bedtime.enabled ? {
       local: localClock(realNow(), cfg.bedtime.timeZone).hm, timeZone: cfg.bedtime.timeZone || "PC time zone",
       warnAt: cfg.bedtime.warnAt, at: cfg.bedtime.at, wakeAt: cfg.bedtime.wakeAt, clockOffsetSec: Math.round(clockOffset / 1000),
@@ -333,7 +389,7 @@ function startBedtime(msUntilWake: number) {
   play.bedtime = true;
   play.breakUntil = Date.now() + msUntilWake;
   play.startedAt = null;
-  math.cancel();
+  cancelPractice();
   hf.sleep();
   broadcast(handsFreeEvent());
   log("system", `bedtime: good night until ${cfg.bedtime.wakeAt} (${localClock(realNow(), cfg.bedtime.timeZone).hm} local time)`);
@@ -372,7 +428,7 @@ function startBreak(reason: string) {
   const min = cfg.session.breakMinutes;
   play.onBreak = true;
   play.bedtime = false;
-  math.cancel();
+  cancelPractice();
   hf.sleep();
   broadcast(handsFreeEvent());
   stats.breakStarted();
@@ -431,9 +487,9 @@ function settleState() {
  */
 let pressInterruptedAt = 0;
 async function stopWork(text: string, talking = false) {
-  const working = talking || session.isBusy || math.expectsAnswer || Date.now() - pressInterruptedAt < 60_000;
+  const working = talking || session.isBusy || practiceOpen() || Date.now() - pressInterruptedAt < 60_000;
   pressInterruptedAt = 0;
-  math.cancel();
+  cancelPractice();
   log("child", text);
   if (session.isBusy) await session.interrupt();
   else broadcast({ type: "speak.cancel" }); // Robo may still be talking after its work is done: stop that too
@@ -467,6 +523,13 @@ async function onHeard(c: Client, raw: string, duringSpeech = false) {
         await onCommand(c, { type: "utterance", text, handsFree: true });
         return;
       }
+      // "Repeat after me": the child says what Robo just said. Robo's own echo is the whole long question;
+      // the child's answer is about as short as the phrase.
+      const eq = englishOn() ? english.quiz : null;
+      if (eq && hf.awake && text.split(/\s+/).length <= eq.question.phrase.en.split(/\s+/).length + 1 && (isDontKnowEn(text) || matchesPhrase(text, eq.question.phrase))) {
+        await onCommand(c, { type: "utterance", text, handsFree: true });
+        return;
+      }
       log("system", `hands-free: Robo heard itself, dropped: "${text}"`);
       break;
     }
@@ -485,7 +548,7 @@ async function onHeard(c: Client, raw: string, duringSpeech = false) {
     case "sleep":
       log("system", `hands-free: stopped listening on "${text}"`);
       pushHandsFree();
-      math.cancel();
+      cancelPractice();
       if (session.isBusy) await session.interrupt();
       broadcast({ type: "speak", text: P().handsFreeBye, id: -1 });
       break;
@@ -534,13 +597,56 @@ async function onQuizPhrase(text: string) {
 /** The quiz is over: say the closing line and hand the kept task to Claude. */
 function startAfterQuiz(line: string, task: string, bonus: boolean) {
   sayMath(line);
+  handOver(task, bonus ? mathBonusNote() : "");
+}
+function handOver(task: string, note: string) {
   pushHealth();
   if (session.studio === false) {
     broadcast({ type: "speak", text: P().openStudio, id: -1 });
     broadcast({ type: "state", state: "idle" });
     return;
   }
-  if (!session.say(task, "child", true, bonus ? mathBonusNote() : "")) broadcast({ type: "speak", text: P().waitBuilding, id: -1 });
+  if (!session.say(task, "child", true, note)) broadcast({ type: "speak", text: P().waitBuilding, id: -1 });
+}
+
+/**
+ * The child's phrase while the English quiz is open. Checked here without Claude (english.ts matchesPhrase).
+ * A long phrase that is not the answer is another task: it replaces the kept one and the question is repeated.
+ */
+async function onEnglishPhrase(text: string) {
+  const q = english.quiz;
+  if (!q) return;
+  if (hf.awake) hf.touch();
+  log("child", text);
+  const phraseWords = q.question.phrase.en.split(/\s+/).length;
+  const long = text.split(/\s+/).filter(Boolean).length >= Math.max(4, phraseWords + 3);
+  if (long && !isDontKnowEn(text) && !matchesPhrase(text, q.question.phrase)) {
+    english.replaceCommand(text);
+    log("system", "english: the child gave another task, kept instead of the first one");
+    const miss = english.noAnswer();
+    if (miss?.gaveUp) {
+      log("system", `english: no answer ${EN_MAX_MISSES} times, starting the task anyway`);
+      sayEnglish(englishLine(P().enGiveUp, null, miss.question.phrase));
+      handOver(miss.command, "");
+      return;
+    }
+    sayEnglish(englishLine(`${P().enAgain} ${enQuestion(q.question)}`, q.question));
+    broadcast({ type: "state", state: "idle" });
+    return;
+  }
+  const a = english.answer(text, englishPerTask(), englishBonusAfter());
+  if (!a) return;
+  log("system", `english: "${a.question.phrase.en}" (${a.question.mode}), ${a.right ? "right" : "wrong"}, ${a.quizRight} of ${englishPerTask()}${a.bonus ? ", bonus" : ""}`);
+  if (!a.done && a.next) {
+    const lead = a.right ? P().enRight : P().enWrong;
+    sayEnglish(englishLine(`${lead} ${enQuestion(a.next)}`, a.next, a.question.phrase));
+    broadcast({ type: "state", state: "idle" });
+    pushHealth();
+    return;
+  }
+  log("system", a.gaveUp ? `english: ${EN_MAX_MISSES} misses, starting the task anyway: ${a.command}` : `english: done, star ${a.stars}; starting the task: ${a.command}`);
+  sayEnglish(englishLine(a.gaveUp ? P().enGiveUp : `${P().enRight} ${P().enDone}`, null, a.question.phrase));
+  handOver(a.command, a.bonus ? englishBonusNote() : "");
 }
 
 // ---------- command handling ----------
@@ -567,6 +673,7 @@ async function onCommand(c: Client, cmd: UiCommand) {
       }
       // The multiplication quiz is open: this phrase is the answer (or another task, kept for after the quiz).
       if (mathOn() && math.expectsAnswer && !session.isBusy) { await onQuizPhrase(text); return; }
+      if (englishOn() && english.expectsAnswer && !session.isBusy) { await onEnglishPhrase(text); return; }
       if (cmd.handsFree && text.split(/\s+/).length < 2) { settleState(); return; }
       if (play.startedAt === null) { play.startedAt = Date.now(); pushHealth(); }
       stats.command();
@@ -585,10 +692,24 @@ async function onCommand(c: Client, cmd: UiCommand) {
       // Multiplication first: Robo keeps the task and asks; the task starts after the quiz (onQuizPhrase).
       // Not when Robo's last reply asked the child something: the phrase answers it, it is the same task
       // made clearer, and a quiz there sent the child round in circles (2026-12-25).
-      if (mathOn() && session.lastReplyAsked) log("system", "multiplication: no quiz, the child answers Robo's question");
-      if (mathOn() && !session.isBusy && !session.lastReplyAsked) {
+      const practice = nextPractice();
+      if (practice && session.lastReplyAsked) log("system", "practice: no quiz, the child answers Robo's question");
+      if (practice === "english" && !session.isBusy && !session.lastReplyAsked) {
+        const qn = english.start(text);
+        if (qn) {
+          lastPractice = "english";
+          log("child", text);
+          log("system", `english: the task waits for ${englishPerTask()} right answers; asked "${qn.phrase.en}" (${qn.mode})`);
+          sayEnglish(englishLine(`${P().enFirst} ${enQuestion(qn)}`, qn));
+          broadcast({ type: "state", state: "idle" });
+          pushHealth();
+          break;
+        }
+      }
+      if (practice === "math" && !session.isBusy && !session.lastReplyAsked) {
         const f = math.start(text, mathTables());
         if (f) {
+          lastPractice = "math";
           log("child", text);
           log("system", `multiplication: the task waits for ${mathPerTask()} right answers (tables ${mathTables().join(", ")}); asked ${f.a}x${f.b}`);
           sayMath(mathText("mathFirst", f));
@@ -605,7 +726,7 @@ async function onCommand(c: Client, cmd: UiCommand) {
       await onHeard(c, cmd.text, !!cmd.duringSpeech);
       break;
     case "stop":
-      math.cancel();
+      cancelPractice();
       await session.interrupt();
       break;
     case "diag": {
@@ -784,6 +905,8 @@ async function onParentCommand(c: Client, cmd: UiCommand) {
       broadcast(configEvent());
       if (!cfg.handsFree.enabled) hf.sleep();
       if (!mathOn()) math.cancel();
+      if (!englishOn()) english.cancel();
+      if (cfg.english?.enabled && lang() !== "ru") log("error", "English phrases are for a Russian-speaking child: set the child's language to Russian, or the practice stays off");
       if (cfg.bedtime.enabled) {
         const bad = [!validTimeZone(cfg.bedtime.timeZone) && `time zone "${cfg.bedtime.timeZone}" is unknown (use a name like Europe/Berlin); the PC's zone is used`, parseHM(cfg.bedtime.at) === null && `bedtime "${cfg.bedtime.at}" is not a time like 20:30`].filter(Boolean);
         for (const b of bad) log("error", `bedtime: ${b}`);

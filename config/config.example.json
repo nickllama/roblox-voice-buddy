@@ -59,6 +59,12 @@
     "bonusAfterRight": 10
   },
 
+  "english": {
+    "enabled": false,
+    "perTask": 2,
+    "bonusAfterRight": 10
+  },
+
   "bedtime": {
     "enabled": false,
     "warnAt": "19:45",
